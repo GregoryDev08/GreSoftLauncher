@@ -1,0 +1,526 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Pantalla de inicio nativa. Todas las posiciones son porcentajes de la pantalla (ver PctLayout):
+    android:tag = "x,y,ancho,alto[,tamano_letra[,relleno]]"
+    Los fondos (assets/fondo_corsa_dia.jpg / fondo_corsa_noche.jpg) y el auto (assets/corsa_off.png /
+    corsa_on.png) son lienzos 16:9 completos: se cargan desde Java y se estiran con fitXY.
+-->
+<com.gresoft.carlauncher.PctLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#000000">
+
+    <!-- ===== Fondo y auto (lienzo completo) ===== -->
+    <ImageView
+        android:id="@+id/bg"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="fitXY"
+        android:tag="0,0,100,100" />
+
+    <ImageView
+        android:id="@+id/car"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="fitXY"
+        android:tag="0,0,100,100" />
+
+    <!-- Zona tactil sobre el Corsa (abre el selector de auto) -->
+    <View
+        android:id="@+id/car_touch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:tag="22.7,38.1,48.1,41.8" />
+
+    <!-- ===== Minimapa (marco superior izquierdo) ===== -->
+    <FrameLayout
+        android:id="@+id/map_container"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="#22000000"
+        android:tag="3.0,11.2,24.2,32.8" />
+
+    <!-- Flecha de posicion: el mapa se centra en el vehiculo y rota con el rumbo -->
+    <ImageView
+        android:id="@+id/map_arrow"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_nav"
+        android:tag="13.8,25.25,2.6,4.7" />
+
+    <!-- Toque = abrir la app de navegacion; mantener = cambiar Waze / Google Maps -->
+    <View
+        android:id="@+id/map_touch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:longClickable="true"
+        android:tag="3.0,11.2,24.2,32.8" />
+
+    <!-- Insignia translucida: icono + nombre de la app de navegacion -->
+    <LinearLayout
+        android:id="@+id/nav_badge"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingLeft="4dp"
+        android:paddingRight="8dp"
+        android:tag="3.6,12.2,11.5,4.8">
+
+        <ImageView
+            android:id="@+id/nav_icon"
+            android:layout_width="0dp"
+            android:layout_height="match_parent"
+            android:layout_weight="1"
+            android:padding="3dp"
+            android:scaleType="fitCenter" />
+
+        <TextView
+            android:id="@+id/nav_name"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="3"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:maxLines="1"
+            android:paddingLeft="4dp"
+            android:tag="t:2.4"
+            android:textColor="#FFFFFF" />
+    </LinearLayout>
+
+    <!-- ===== Tarjeta superior derecha: hora, fecha, ciudad, clima ===== -->
+    <TextView
+        android:id="@+id/clock"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_vertical|start"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="58.8,12.0,15.5,13.0,10.4"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/date"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="58.9,25.3,14.8,3.0,2.6"
+        android:textColor="#FFFFFF" />
+
+    <!-- Toque sobre la fecha = abrir el calendario -->
+    <View
+        android:id="@+id/date_touch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:tag="58.6,24.6,16.4,4.4" />
+
+    <TextView
+        android:id="@+id/city"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:lineSpacingMultiplier="1.1"
+        android:maxLines="2"
+        android:tag="75.7,13.4,12,7,3"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/temp"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical|end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="75,21.0,20.7,3.0,2.6"
+        android:textColor="#FFFFFF" />
+
+    <ImageView
+        android:id="@+id/wx_icon"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="fitCenter"
+        android:src="@drawable/wx_cloudy"
+        android:tag="89.8,13.4,4.8,8.6" />
+
+    <!-- Pronostico de las proximas 5 horas: hora, mini icono y temperatura (se llenan desde Java) -->
+    <TextView android:id="@+id/fc_h0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="58.8,28.6,2.9,3.2,1.6" android:textColor="#FFFFFF" />
+    <ImageView android:id="@+id/fc_i0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:scaleType="fitCenter" android:tag="61.75,28.5,1.95,3.4" />
+    <TextView android:id="@+id/fc_t0" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="63.8,28.6,2.4,3.2,1.6" android:textColor="#FFFFFF" />
+
+    <TextView android:id="@+id/fc_h1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="66.2,28.6,2.9,3.2,1.6" android:textColor="#FFFFFF" />
+    <ImageView android:id="@+id/fc_i1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:scaleType="fitCenter" android:tag="69.15,28.5,1.95,3.4" />
+    <TextView android:id="@+id/fc_t1" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="71.2,28.6,2.4,3.2,1.6" android:textColor="#FFFFFF" />
+
+    <TextView android:id="@+id/fc_h2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="73.6,28.6,2.9,3.2,1.6" android:textColor="#FFFFFF" />
+    <ImageView android:id="@+id/fc_i2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:scaleType="fitCenter" android:tag="76.55,28.5,1.95,3.4" />
+    <TextView android:id="@+id/fc_t2" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="78.6,28.6,2.4,3.2,1.6" android:textColor="#FFFFFF" />
+
+    <TextView android:id="@+id/fc_h3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="81.0,28.6,2.9,3.2,1.6" android:textColor="#FFFFFF" />
+    <ImageView android:id="@+id/fc_i3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:scaleType="fitCenter" android:tag="83.95,28.5,1.95,3.4" />
+    <TextView android:id="@+id/fc_t3" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="86.0,28.6,2.4,3.2,1.6" android:textColor="#FFFFFF" />
+
+    <TextView android:id="@+id/fc_h4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="88.4,28.6,2.9,3.2,1.6" android:textColor="#FFFFFF" />
+    <ImageView android:id="@+id/fc_i4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:scaleType="fitCenter" android:tag="91.35,28.5,1.95,3.4" />
+    <TextView android:id="@+id/fc_t4" android:layout_width="wrap_content" android:layout_height="wrap_content" android:gravity="center_vertical" android:includeFontPadding="false" android:maxLines="1" android:tag="93.4,28.6,2.4,3.2,1.6" android:textColor="#FFFFFF" />
+
+    <!-- ===== Barra de 5 accesos (iconos distintos, cada uno con su color) ===== -->
+    <ImageButton
+        android:id="@+id/btn_phone"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Teléfono"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_phone"
+        android:tag="66.6,35.9,4.3,7.6,0,0.2" />
+
+    <ImageButton
+        android:id="@+id/btn_eq"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Ecualizador"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_equalizer"
+        android:tag="72.92,35.9,4.3,7.6,0,0.2" />
+
+    <ImageButton
+        android:id="@+id/btn_radio"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Radio"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_radio"
+        android:tag="79.24,35.9,4.3,7.6,0,0.2" />
+
+    <ImageButton
+        android:id="@+id/btn_local"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Música local"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_music"
+        android:tag="85.55,35.9,4.3,7.6,0,0.2" />
+
+    <ImageButton
+        android:id="@+id/btn_bt"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Música Bluetooth"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_music_bt"
+        android:tag="91.85,35.9,4.3,7.6,0,0.2" />
+
+    <TextView
+        android:id="@+id/lbl_phone"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal|top"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:tag="64.55,44.1,8.4,3.4,1.45"
+        android:text="TELÉFONO"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/lbl_eq"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal|top"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:tag="70.87,44.1,8.4,3.4,1.45"
+        android:text="ECUALIZADOR"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/lbl_radio"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal|top"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:tag="77.19,44.1,8.4,3.4,1.45"
+        android:text="RADIO"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/lbl_local"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal|top"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:tag="83.5,44.1,8.4,3.4,1.45"
+        android:text="MÚSICA\nLOCAL"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/lbl_bt"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_horizontal|top"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:tag="89.8,44.1,8.4,3.4,1.45"
+        android:text="MÚSICA\nBT"
+        android:textColor="#FFFFFF" />
+
+    <!-- ===== Botones circulares inferiores centrales ===== -->
+    <ImageButton
+        android:id="@+id/btn_apps"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Menú de aplicaciones"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_grid"
+        android:tag="54.6,86.1,5.5,9.8,0,0.26" />
+
+    <ImageButton
+        android:id="@+id/btn_settings"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Ajustes del launcher"
+        android:scaleType="fitCenter"
+        android:src="@drawable/nv_gear"
+        android:tag="63.2,86.1,5.5,9.8,0,0.26" />
+
+    <!-- ===== Reproductor (tarjeta inferior izquierda) ===== -->
+    <!-- Tarjeta completa = abrir la fuente que suena; los controles quedan encima -->
+    <View
+        android:id="@+id/player_touch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:tag="3,81,48.6,17.6" />
+
+    <ImageView
+        android:id="@+id/cover"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:scaleType="centerCrop"
+        android:src="@drawable/ic_music"
+        android:tag="4.7,82.2,5.5,9.8" />
+
+    <TextView
+        android:id="@+id/song"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="11.5,82.6,22,4.2,3.4"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/artist"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:ellipsize="end"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="11.5,87.1,22,3.3,2.7"
+        android:textColor="#BFFFFFFF" />
+
+    <TextView
+        android:id="@+id/t_elapsed"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="4.7,93.4,4.4,2.9,2.2"
+        android:textColor="#FFFFFF" />
+
+    <com.gresoft.carlauncher.WaveformProgressView
+        android:id="@+id/wave"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:tag="9.6,92.6,21,4.6" />
+
+    <TextView
+        android:id="@+id/t_remaining"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center_vertical|end"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="31.4,93.4,4.4,2.9,2.2"
+        android:textColor="#FFFFFF" />
+
+    <ImageButton
+        android:id="@+id/btn_prev"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Anterior"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_prev"
+        android:tag="35.0,85.0,4.7,8.4,0,0.24" />
+
+    <ImageButton
+        android:id="@+id/btn_play"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Reproducir o pausar"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_play"
+        android:tag="40.4,84.4,5.2,9.2,0,0.25" />
+
+    <ImageButton
+        android:id="@+id/btn_next"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="@android:color/transparent"
+        android:contentDescription="Siguiente"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_next"
+        android:tag="46.3,85.0,4.7,8.4,0,0.24" />
+
+    <!-- ===== Velocimetro ===== -->
+    <!-- Aguja: base en el eje del dial (82.28%, 69.55%); Java fija el pivote y la rota -->
+    <View
+        android:id="@+id/needle"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:background="#FFFF1E1E"
+        android:tag="82.13,56.05,0.3,13.5" />
+
+    <TextView
+        android:id="@+id/speed"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="79,71.5,6.5,7.5,6"
+        android:text="0"
+        android:textColor="#FFFFFF" />
+
+    <TextView
+        android:id="@+id/kmh"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="79,78.8,6.5,2.6,2.2"
+        android:text="km/h"
+        android:textColor="#BFFFFFFF" />
+
+    <!-- Voltaje de bateria (discreto, junto al velocimetro): solo visible si ISystem da un valor valido -->
+    <TextView
+        android:id="@+id/volt"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="79.0,81.6,6.5,2.2,1.6"
+        android:textColor="#B0B8D8"
+        android:visibility="gone" />
+
+    <!-- ===== Combustible, odometro, trip y aviso de aceite (recuadro rojo inferior derecho) ===== -->
+    <!-- Hitbox 1: TODO el arco curvo de combustible (6 LEDs + marcas 0 y 40 + surtidor) = cargar combustible -->
+    <View
+        android:id="@+id/fuel_touch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:tag="90.2,59.6,9.6,26.4" />
+
+    <com.gresoft.carlauncher.FuelBarView
+        android:id="@+id/fuel_bar"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:tag="91.35,60.9,6.2,25.2" />
+
+    <!-- Litros (XX.X L): dentro del recuadro del indicador, justo encima del arco (cian claro); el ODOMETRO queda despejado -->
+    <TextView
+        android:id="@+id/fuel_liters"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="91.0,53.4,7.6,4.6,2.9"
+        android:textColor="#7FEFFF" />
+
+    <!-- ODOMETRO: etiqueta 14sp + valor 22sp en negrita (tamanos en sp los fija WebHomeActivity; texto 0 = PctLayout no los toca) -->
+    <TextView
+        android:id="@+id/odo"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:tag="72.3,88.4,14.1,8.2,0"
+        android:textColor="#FF8A2A"
+        android:textStyle="bold" />
+
+    <!-- Hitbox 2: caja de ODOMETRO (solo kilometraje y aceite) -->
+    <View
+        android:id="@+id/odo_touch"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:tag="72.3,88.4,14.1,8.2" />
+
+    <!-- TRIP: el propio texto es el boton (esquina inferior derecha, bajo el indicador de combustible, separado del
+         ODOMETRO). Tocarlo abre la confirmacion para reiniciar el viaje a 0.0 km. Etiqueta 13sp + valor 20sp
+         en negrita; WebHomeActivity le da el borde HUD con efecto al presionar. -->
+    <TextView
+        android:id="@+id/trip"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:clickable="true"
+        android:contentDescription="Reiniciar TRIP"
+        android:focusable="true"
+        android:fontFamily="sans-serif-medium"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="2"
+        android:minHeight="48dp"
+        android:padding="2dp"
+        android:tag="87.5,86.0,11.5,12.5,0,0"
+        android:textColor="#3AA7FF"
+        android:textStyle="bold" />
+
+    <!-- Aviso de aceite (solo si faltan 1000 km o menos): bajo el ODOMETRO -->
+    <TextView
+        android:id="@+id/oil_alert"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:gravity="center"
+        android:includeFontPadding="false"
+        android:maxLines="1"
+        android:tag="71.8,96.7,15.2,2.0,1.4"
+        android:textColor="#FF4D4D"
+        android:visibility="gone" />
+
+</com.gresoft.carlauncher.PctLayout>
