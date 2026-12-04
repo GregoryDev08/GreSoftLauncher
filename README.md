@@ -42,4 +42,4 @@ RADIO=192.168.1.15:5555 sh build.sh install   # Instala por ADB Wi-Fi
 Si existe `keys/gresoft.keystore`, `build.sh` firma automáticamente el APK con la llave de lanzamiento de GreSoft Automotive (también puedes sobreescribir `KEYSTORE`, `KEYSTORE_PASS` y `KEY_ALIAS` por variables de entorno).
 
 ---
-Desarrollado por **Gregory Tipán · GreSoft Automotive** (Latacunga, Ecuador) · `gtipan393@gmail.com`
+Desarrollado por **Gregory Damián · GreSoft Automotive** (Ecuador) · `gtipan393@gmail.com`
