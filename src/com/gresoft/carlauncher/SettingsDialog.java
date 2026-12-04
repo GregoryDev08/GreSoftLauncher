@@ -7,6 +7,7 @@ import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.provider.Settings;
 import android.util.DisplayMetrics;
@@ -624,18 +625,20 @@ final class SettingsDialog {
         devInfo.addView(devLines);
         devRow.addView(devInfo, lpDevInfo);
 
-        String qrUrl = buildSupportQrUrl(devId, a.prefs.clientName());
+        final String qrUrl = buildSupportQrUrl(devId, a.prefs.clientName());
         final Bitmap qrBmp = QrCode.encodeToBitmap(qrUrl, px(136));
 
         FrameLayout qrFrame = new FrameLayout(a);
         qrFrame.setBackground(SakuraDialog.pill(Color.WHITE, PINK, px(14), px(2)));
         qrFrame.setPadding(px(8), px(8), px(8), px(8));
         ImageView qrView = new ImageView(a);
-        qrView.setImageBitmap(qrBmp);
+        BitmapDrawable qrDrawable = new BitmapDrawable(a.getResources(), qrBmp);
+        qrDrawable.setFilterBitmap(false);
+        qrView.setImageDrawable(qrDrawable);
         qrView.setScaleType(ImageView.ScaleType.FIT_CENTER);
         qrFrame.addView(qrView, new FrameLayout.LayoutParams(px(124), px(124)));
         qrFrame.setClickable(true);
-        qrFrame.setOnClickListener(v -> showEnlargedQr(qrBmp, devId));
+        qrFrame.setOnClickListener(v -> showEnlargedQr(qrUrl, devId));
         devRow.addView(qrFrame);
 
         devCard.addView(devRow);
@@ -653,14 +656,17 @@ final class SettingsDialog {
         }
     }
 
-    private void showEnlargedQr(Bitmap bmp, String devId) {
+    private void showEnlargedQr(String qrUrl, String devId) {
         final SakuraDialog sd = new SakuraDialog(a, "Soporte GreSoft · ID " + devId, 0.52f);
         sd.label("Apunta la cámara de tu teléfono para abrir el chat directo en WhatsApp (0999773926):");
         FrameLayout box = new FrameLayout(a);
         box.setBackground(SakuraDialog.pill(Color.WHITE, PINK, px(18), px(3)));
         box.setPadding(px(14), px(14), px(14), px(14));
+        Bitmap largeBmp = QrCode.encodeToBitmap(qrUrl, px(240));
+        BitmapDrawable largeDrawable = new BitmapDrawable(a.getResources(), largeBmp);
+        largeDrawable.setFilterBitmap(false);
         ImageView iv = new ImageView(a);
-        iv.setImageBitmap(bmp);
+        iv.setImageDrawable(largeDrawable);
         iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
         box.addView(iv, new FrameLayout.LayoutParams(px(230), px(230), Gravity.CENTER));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

@@ -6,26 +6,47 @@ import android.graphics.Color;
 import java.nio.charset.StandardCharsets;
 
 /**
- * Generador nativo de codigos QR (ISO/IEC 18004, modo Byte, correccion Nivel L, versiones 1 a 6).
+ * Generador nativo de codigos QR (ISO/IEC 18004, modo Byte, correccion Nivel L, versiones 1 a 10).
  * Sin dependencias externas; optimizado para enlaces de soporte WhatsApp.
  */
 final class QrCode {
 
-    private static final int[] DATA_CODEWORDS = {0, 19, 34, 55, 80, 108, 136};
-    private static final int[] EC_CODEWORDS   = {0,  7, 10, 15, 20,  26,  36};
+    // Capacidad de codewords de datos y EC (Nivel L, versiones 1..10)
+    private static final int[] DATA_CODEWORDS = {0, 19, 34, 55, 80, 108, 136, 156, 194, 232, 274};
+    private static final int[] EC_PER_BLOCK   = {0,  7, 10, 15, 20,  26,  18,  20,  24,  30,  18};
+    private static final int[] BLOCKS_G1      = {0,  1,  1,  1,  1,   1,   2,   2,   2,   2,   2};
+    private static final int[] LEN_G1         = {0, 19, 34, 55, 80, 108,  68,  78,  97, 116,  68};
+    private static final int[] BLOCKS_G2      = {0,  0,  0,  0,  0,   0,   0,   0,   0,   0,   2};
+    private static final int[] LEN_G2         = {0,  0,  0,  0,  0,   0,   0,   0,   0,   0,  69};
+
+    private static final int[][] ALIGN_POS = {
+        {},
+        {},
+        {6, 18},
+        {6, 22},
+        {6, 26},
+        {6, 30},
+        {6, 34},
+        {6, 22, 38},
+        {6, 24, 42},
+        {6, 26, 46},
+        {6, 28, 50}
+    };
 
     private QrCode() {}
 
     static Bitmap encodeToBitmap(String text, int targetPx) {
         byte[] raw = text.getBytes(StandardCharsets.UTF_8);
-        if (raw.length > 134) {
-            byte[] trimmed = new byte[134];
-            System.arraycopy(raw, 0, trimmed, 0, 134);
+        if (raw.length > 271) {
+            byte[] trimmed = new byte[271];
+            System.arraycopy(raw, 0, trimmed, 0, 271);
             raw = trimmed;
         }
 
         int ver = 1;
-        while (ver < 6 && raw.length > DATA_CODEWORDS[ver] - 2) {
+        while (ver < 10) {
+            int hdrBytes = (ver <= 9) ? 2 : 3;
+            if (raw.length <= DATA_CODEWORDS[ver] - hdrBytes) break;
             ver++;
         }
 
@@ -52,7 +73,7 @@ final class QrCode {
         applyMask(bestMask, size, modules, isFunc);
         drawFormatBits(bestMask, size, modules);
 
-        int quiet = 3;
+        int quiet = 4; // Zona silenciosa minima obligatoria (4 modulos segun ISO/IEC 18004)
         int totalModules = size + quiet * 2;
         int scale = Math.max(4, targetPx / totalModules);
         int imgSize = totalModules * scale;
@@ -81,12 +102,15 @@ final class QrCode {
 
     private static byte[] buildAllCodewords(byte[] data, int ver) {
         int dataCap = DATA_CODEWORDS[ver];
-        int ecTotal = EC_CODEWORDS[ver];
-        byte[] dc = new byte[dataCap];
+        int ecLen = EC_PER_BLOCK[ver];
+        int g1 = BLOCKS_G1[ver], l1 = LEN_G1[ver];
+        int g2 = BLOCKS_G2[ver], l2 = LEN_G2[ver];
+        int numBlocks = g1 + g2;
 
+        byte[] dc = new byte[dataCap];
         int bitPos = 0;
-        bitPos = putBits(dc, bitPos, 0x4, 4);
-        bitPos = putBits(dc, bitPos, data.length, 8);
+        bitPos = putBits(dc, bitPos, 0x4, 4); // Modo Byte
+        bitPos = putBits(dc, bitPos, data.length, ver <= 9 ? 8 : 16);
         for (byte b : data) {
             bitPos = putBits(dc, bitPos, b & 0xFF, 8);
         }
@@ -102,25 +126,39 @@ final class QrCode {
             padToggle = !padToggle;
         }
 
-        int numBlocks = (ver == 6) ? 2 : 1;
-        int blockDataLen = dataCap / numBlocks;
-        int blockEcLen = ecTotal / numBlocks;
-        byte[] div = rsDivisor(blockEcLen);
+        byte[] div = rsDivisor(ecLen);
+        byte[][] dataBlocks = new byte[numBlocks][];
+        byte[][] ecBlocks = new byte[numBlocks][];
 
-        byte[][] dataBlocks = new byte[numBlocks][blockDataLen];
-        byte[][] ecBlocks = new byte[numBlocks][blockEcLen];
-        for (int b = 0; b < numBlocks; b++) {
-            System.arraycopy(dc, b * blockDataLen, dataBlocks[b], 0, blockDataLen);
-            ecBlocks[b] = rsRemainder(dataBlocks[b], div);
+        int pos = 0;
+        int bi = 0;
+        for (int b = 0; b < g1; b++, bi++) {
+            dataBlocks[bi] = new byte[l1];
+            System.arraycopy(dc, pos, dataBlocks[bi], 0, l1);
+            pos += l1;
+            ecBlocks[bi] = rsRemainder(dataBlocks[bi], div);
+        }
+        for (int b = 0; b < g2; b++, bi++) {
+            dataBlocks[bi] = new byte[l2];
+            System.arraycopy(dc, pos, dataBlocks[bi], 0, l2);
+            pos += l2;
+            ecBlocks[bi] = rsRemainder(dataBlocks[bi], div);
         }
 
-        byte[] result = new byte[dataCap + ecTotal];
+        byte[] result = new byte[dataCap + numBlocks * ecLen];
         int out = 0;
-        for (int i = 0; i < blockDataLen; i++) {
-            for (int b = 0; b < numBlocks; b++) result[out++] = dataBlocks[b][i];
+        int maxDataLen = Math.max(l1, l2);
+        for (int i = 0; i < maxDataLen; i++) {
+            for (int b = 0; b < numBlocks; b++) {
+                if (i < dataBlocks[b].length) {
+                    result[out++] = dataBlocks[b][i];
+                }
+            }
         }
-        for (int i = 0; i < blockEcLen; i++) {
-            for (int b = 0; b < numBlocks; b++) result[out++] = ecBlocks[b][i];
+        for (int i = 0; i < ecLen; i++) {
+            for (int b = 0; b < numBlocks; b++) {
+                result[out++] = ecBlocks[b][i];
+            }
         }
         return result;
     }
@@ -172,23 +210,33 @@ final class QrCode {
     }
 
     private static void drawFunctionPatterns(int ver, int size, boolean[][] m, boolean[][] f) {
+        // Timing patterns
         for (int i = 0; i < size; i++) {
             setFunc(6, i, i % 2 == 0, m, f);
             setFunc(i, 6, i % 2 == 0, m, f);
         }
+
+        // Finder patterns + separators
         drawFinder(3, 3, size, m, f);
         drawFinder(size - 4, 3, size, m, f);
         drawFinder(3, size - 4, size, m, f);
 
-        if (ver >= 2) {
-            int c = size - 7;
-            for (int dy = -2; dy <= 2; dy++) {
-                for (int dx = -2; dx <= 2; dx++) {
-                    setFunc(c + dx, c + dy, Math.max(Math.abs(dx), Math.abs(dy)) != 1, m, f);
+        // Alignment patterns (version >= 2)
+        int[] al = ALIGN_POS[ver];
+        for (int cy : al) {
+            for (int cx : al) {
+                if ((cx == 6 && cy == 6)
+                        || (cx == 6 && cy == size - 7)
+                        || (cx == size - 7 && cy == 6)) continue;
+                for (int dy = -2; dy <= 2; dy++) {
+                    for (int dx = -2; dx <= 2; dx++) {
+                        setFunc(cx + dx, cy + dy, Math.max(Math.abs(dx), Math.abs(dy)) != 1, m, f);
+                    }
                 }
             }
         }
 
+        // Reserva de areas de formato
         for (int i = 0; i <= 8; i++) {
             if (i != 6) {
                 f[8][i] = true;
@@ -199,7 +247,23 @@ final class QrCode {
             f[8][size - 1 - i] = true;
             f[size - 1 - i][8] = true;
         }
-        setFunc(8, size - 8, true, m, f);
+        setFunc(8, size - 8, true, m, f); // Modulo oscuro fijo
+
+        // Bits de version (version >= 7)
+        if (ver >= 7) {
+            int rem = ver << 12;
+            for (int i = 5; i >= 0; i--) {
+                if (((rem >>> (i + 12)) & 1) != 0) rem ^= (0x1F25 << i);
+            }
+            int vBits = (ver << 12) | rem;
+            for (int i = 0; i < 18; i++) {
+                boolean bit = ((vBits >>> i) & 1) != 0;
+                int a = size - 11 + (i % 3);
+                int b = i / 3;
+                setFunc(b, a, bit, m, f);
+                setFunc(a, b, bit, m, f);
+            }
+        }
     }
 
     private static void drawFinder(int cx, int cy, int size, boolean[][] m, boolean[][] f) {
@@ -258,19 +322,23 @@ final class QrCode {
     }
 
     private static void drawFormatBits(int mask, int size, boolean[][] m) {
+        // EC Level L = 01; BCH(15,5) con polinomio 0x537 y mascara 0x5412
         int data = (1 << 3) | mask;
-        int rem = data;
-        for (int i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+        int rem = data << 10;
+        for (int i = 4; i >= 0; i--) {
+            if (((rem >>> (i + 10)) & 1) != 0) rem ^= (0x537 << i);
+        }
         int bits = ((data << 10) | rem) ^ 0x5412;
 
-        for (int i = 0; i <= 5; i++) m[8][i] = ((bits >>> i) & 1) != 0;
-        m[8][7] = ((bits >>> 6) & 1) != 0;
+        // Bit 14 (MSB) -> Bit 0 (LSB) en la posicion exacta de ISO/IEC 18004
+        for (int i = 0; i <= 5; i++) m[8][i] = ((bits >>> (14 - i)) & 1) != 0;
+        m[8][7] = ((bits >>> 8) & 1) != 0;
         m[8][8] = ((bits >>> 7) & 1) != 0;
-        m[7][8] = ((bits >>> 8) & 1) != 0;
-        for (int i = 9; i < 15; i++) m[14 - i][8] = ((bits >>> i) & 1) != 0;
+        m[7][8] = ((bits >>> 6) & 1) != 0;
+        for (int i = 0; i <= 5; i++) m[5 - i][8] = ((bits >>> (5 - i)) & 1) != 0;
 
-        for (int i = 0; i < 8; i++) m[size - 1 - i][8] = ((bits >>> i) & 1) != 0;
-        for (int i = 8; i < 15; i++) m[8][size - 15 + i] = ((bits >>> i) & 1) != 0;
+        for (int i = 0; i < 7; i++) m[size - 1 - i][8] = ((bits >>> (14 - i)) & 1) != 0;
+        for (int i = 0; i < 8; i++) m[8][size - 8 + i] = ((bits >>> (7 - i)) & 1) != 0;
     }
 
     private static int penaltyScore(int size, boolean[][] m) {
