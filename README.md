@@ -2,7 +2,7 @@
 
 ![GreSoft Launcher](docs/preview.jpg)
 
-Launcher Android nativo, ligero y modular desarrollado por **GreSoft Automotive** (Gregory Tipán) para radios Android automotrices **Jancar** (Android 7.1+, `minSdk 25`).
+Launcher Android nativo, ligero y modular desarrollado por **GreSoft Automotive** para radios Android automotrices **Jancar** (Android 7.1+, `minSdk 25`).
 
 ## Funciones principales
 
