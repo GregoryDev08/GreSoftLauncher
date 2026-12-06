@@ -24,13 +24,8 @@ import java.util.Locale;
 final class SpeedVolume {
 
     static final String TAG = "SCV";
-    static final float UP1_KMH = 60f;
-    static final float UP2_KMH = 85f;
-    static final float DOWN_KMH = 45f;
     static final long UP_HOLD_MS = 2500;
     static final long DOWN_HOLD_MS = 3500;
-    static final int STEPS_1 = 3;
-    static final int STEPS_2 = 5;
 
     private static final String KEY_MCU_VOL = "mcu_system_volume";
     private static final String KEY_MCU_MAX = "mcu_max_volume";
@@ -126,22 +121,28 @@ final class SpeedVolume {
         }
 
         // Si el usuario giro la perilla manualmente mientras estaba activo, actualizar la base
+        int steps1 = prefs.scvBoost1();
+        int steps2 = prefs.scvBoost2();
+        float up1 = prefs.scvSpeed1();
+        float up2 = prefs.scvSpeed2();
+        float down = prefs.scvRestoreSpeed();
+
         if (boostStage > 0 && !usedStreamFallback && lastAppliedMcu >= 0) {
             int curMcu = readMcuVolume();
             if (curMcu >= 0 && curMcu != lastAppliedMcu) {
-                int stepOffset = boostStage == 2 ? STEPS_2 : STEPS_1;
+                int stepOffset = boostStage == 2 ? steps2 : steps1;
                 baseMcuVol = Math.max(0, curMcu - stepOffset);
                 lastAppliedMcu = curMcu;
             }
         }
 
-        if (kmh >= UP2_KMH) {
+        if (kmh >= up2) {
             underSince = 0;
             if (stage2Since == 0) stage2Since = now;
             if (boostStage < 2 && now - stage2Since >= UP_HOLD_MS) {
                 applyBoostStage(2, kmh);
             }
-        } else if (kmh >= UP1_KMH) {
+        } else if (kmh >= up1) {
             underSince = 0;
             stage2Since = 0;
             if (stage1Since == 0) stage1Since = now;
@@ -151,7 +152,7 @@ final class SpeedVolume {
         } else {
             stage1Since = 0;
             stage2Since = 0;
-            if (boostStage > 0 && kmh <= DOWN_KMH) {
+            if (boostStage > 0 && kmh <= down) {
                 if (underSince == 0) underSince = now;
                 else if (now - underSince >= DOWN_HOLD_MS) restore(kmh, "velocidad baja");
             } else {
@@ -165,7 +166,7 @@ final class SpeedVolume {
     }
 
     private void applyBoostStage(int stage, float kmh) {
-        int steps = stage == 2 ? STEPS_2 : STEPS_1;
+        int steps = stage == 2 ? prefs.scvBoost2() : prefs.scvBoost1();
         int curMcu = readMcuVolume();
 
         if (curMcu >= 0) {
@@ -194,7 +195,7 @@ final class SpeedVolume {
                 usedStreamFallback = true;
             }
             int base = baseStreamVol >= 0 ? baseStreamVol : curStream;
-            int streamSteps = stage == 2 ? 2 : 1;
+            int streamSteps = Math.max(1, Math.round(steps / 2f));
             int target = Math.max(base, Math.min(maxStream, base + streamSteps));
             try {
                 am.setStreamVolume(AudioManager.STREAM_MUSIC, target, 0);

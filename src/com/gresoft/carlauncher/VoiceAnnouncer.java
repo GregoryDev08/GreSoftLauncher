@@ -103,9 +103,14 @@ final class VoiceAnnouncer {
     }
 
     void play(String driver, Runnable onComplete) {
+        boolean bt = LauncherPrefs.DRIVER_GREGORY.equalsIgnoreCase(driver);
+        play(driver, bt, onComplete);
+    }
+
+    void play(String driver, boolean bluetooth, Runnable onComplete) {
         stop();
         this.onComplete = onComplete;
-        final List<String> names = buildClips(driver);
+        final List<String> names = buildClips(driver, bluetooth);
         if (names.isEmpty()) {
             finish();
             return;
@@ -119,16 +124,19 @@ final class VoiceAnnouncer {
         new Thread(() -> prepare(names, gen), "VoicePrep").start();
     }
 
-    private List<String> buildClips(String driver) {
+    private List<String> buildClips(String driver, boolean bluetooth) {
         List<String> out = new ArrayList<>();
-        boolean silvia = LauncherPrefs.DRIVER_SILVIA.equals(driver);
-        String who = silvia ? "silvia" : "gregory";
+        String clean = driver == null ? "" : driver.trim().toLowerCase(java.util.Locale.ROOT)
+                .replaceAll("[^a-z0-9]", "");
         Calendar now = Calendar.getInstance();
         int h = now.get(Calendar.HOUR_OF_DAY);
         int min = now.get(Calendar.MINUTE);
 
-        // a) Saludo segun la hora
-        out.add((h >= 5 && h < 12 ? "saludo_dias_" : h >= 12 && h < 19 ? "saludo_tarde_" : "saludo_noche_") + who);
+        // a) Saludo segun la hora (si existe clip grabado para ese conductor)
+        String greetPrefix = (h >= 5 && h < 12 ? "saludo_dias_" : h >= 12 && h < 19 ? "saludo_tarde_" : "saludo_noche_");
+        if (!clean.isEmpty() && res.getIdentifier(greetPrefix + clean, "raw", ctx.getPackageName()) != 0) {
+            out.add(greetPrefix + clean);
+        }
 
         // b) Hora actual (formato de 12 horas)
         int h12 = h % 12 == 0 ? 12 : h % 12;
@@ -160,13 +168,13 @@ final class VoiceAnnouncer {
             Log.w(TAG, "sin estado del auto", e);
         }
 
-        // e) Cierre segun conductor
-        if (silvia) {
-            out.add("recordatorio_cinturon_musica");
-            out.add("disfruta_mucho_camino");
-        } else {
+        // e) Cierre segun fuente preferida del conductor
+        if (bluetooth) {
             out.add("recordatorio_cinturon_musicabt");
             out.add("excelente_viaje");
+        } else {
+            out.add("recordatorio_cinturon_musica");
+            out.add("disfruta_mucho_camino");
         }
         return out;
     }
@@ -224,7 +232,7 @@ final class VoiceAnnouncer {
             long[] trim = trimFor(name, id, afd.getLength());
             mp = new MediaPlayer();
             mp.setAudioAttributes(new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build());
             mp.setVolume(1.0f, 1.0f);
@@ -515,7 +523,7 @@ final class VoiceAnnouncer {
                 if (focusRequest == null) {
                     focusRequest = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                             .setAudioAttributes(new AudioAttributes.Builder()
-                                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE)
+                                    .setUsage(AudioAttributes.USAGE_MEDIA)
                                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                                     .build())
                             .setOnAudioFocusChangeListener(focusListener)

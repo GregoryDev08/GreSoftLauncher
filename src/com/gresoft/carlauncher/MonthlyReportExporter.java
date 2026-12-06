@@ -62,6 +62,8 @@ final class MonthlyReportExporter {
     static final class Data {
         int year, month;                 // month: 0-11
         float km, kmGregory, kmSilvia;
+        final List<String> driverNames = new ArrayList<>();
+        final List<Float> driverKms = new ArrayList<>();
         int fuelCount;
         float fuelDollars, fuelLiters;
         float avgSpeed, maxSpeed;
@@ -78,6 +80,11 @@ final class MonthlyReportExporter {
         d.km = s[0];
         d.kmGregory = s[1];
         d.kmSilvia = s[2];
+        int nDrv = prefs.driverCount();
+        for (int i = 0; i < nDrv; i++) {
+            d.driverNames.add(prefs.driverName(i));
+            d.driverKms.add(prefs.driverMonthKm(ym, i));
+        }
         d.avgSpeed = s[4] > 0 ? s[3] / s[4] : 0f;
         d.maxSpeed = s[5];
         float[] f = prefs.fuelMonthTotals(ym);
@@ -135,9 +142,15 @@ final class MonthlyReportExporter {
         panelStroke.setColor(PINK);
         c.drawRoundRect(new RectF(px, py, px + pw, py + ph), 28, 28, panelStroke);
         c.drawText("Km por conductor", px + 30, py + 60, text(40, Color.WHITE, true));
-        float max = Math.max(1f, Math.max(d.kmGregory, d.kmSilvia));
-        bar(c, px + 30, py + 100, pw - 60, "Gregory", d.kmGregory, max, AMBER);
-        bar(c, px + 30, py + 250, pw - 60, "Silvia", d.kmSilvia, max, PINK);
+        int nDrv = Math.max(1, d.driverNames.size());
+        float max = 1f;
+        for (int i = 0; i < nDrv; i++) max = Math.max(max, d.driverKms.get(i));
+        int[] drvColors = {AMBER, PINK, BLUE, GREEN};
+        float spacing = nDrv <= 2 ? 150f : Math.min(110f, (ph - 100f) / nDrv);
+        for (int i = 0; i < nDrv; i++) {
+            bar(c, px + 30, py + 95 + i * spacing, pw - 60, d.driverNames.get(i), d.driverKms.get(i),
+                    max, drvColors[i % drvColors.length]);
+        }
 
         // Ciudades / rutas
         c.drawText("Ciudades y rutas", 80, 700, text(38, PINK, true));

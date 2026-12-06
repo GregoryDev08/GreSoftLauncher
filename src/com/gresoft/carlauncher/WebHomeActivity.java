@@ -555,6 +555,31 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
 
     // ---------- Variante del auto (usada por HomeDialogs) ----------
 
+    /** Carga una miniatura de una variante (o pack externo) para mostrarla en selectores y ajustes. */
+    Bitmap loadCarPreviewBitmap(String variant, boolean lightsOn) {
+        String suffix = lightsOn ? "_on.png" : "_off.png";
+        String file = variant + suffix;
+        try {
+            File ext = new File(RemoteManager.packDir(), file);
+            if (!ext.isFile()) ext = new File(RemoteManager.packDir(), "corsa" + suffix);
+            if (ext.isFile()) {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inSampleSize = 4;
+                o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+                return BitmapFactory.decodeFile(ext.getAbsolutePath(), o);
+            }
+        } catch (Throwable ignored) { }
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inSampleSize = 4;
+            o.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            try (InputStream in = getAssets().open(file)) {
+                return BitmapFactory.decodeStream(in, null, o);
+            }
+        } catch (IOException ignored) { }
+        return null;
+    }
+
     /** Vuelve a cargar el auto tras cambiar la variante o el modo automatico por fecha. */
     void refreshCar() {
         carKey = null;
@@ -693,19 +718,39 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     /**
-     * Guarda el conductor y la ultima fuente, dispara el VoiceAnnouncer (clips MP3 de res/raw) y da Play en
-     * SEGUNDO PLANO a su musica (Gregory -> Bluetooth, Silvia -> local). No se abre ninguna app externa: el
-     * usuario se queda en el inicio y la voz suena completa por encima de la musica.
+     * Guarda el conductor y su fuente preferida, dispara el VoiceAnnouncer (clips MP3 de res/raw) y da Play en
+     * SEGUNDO PLANO a su musica al terminar el saludo. No se abre ninguna app externa.
      */
-    void onDriverChosen(String name) {
+    void onDriverChosen(int driverIdx) {
+        String name = prefs.driverName(driverIdx);
+        boolean useBt = LauncherPrefs.SRC_BT.equals(prefs.driverSource(driverIdx));
         prefs.setDriver(name);
-        final boolean gregory = LauncherPrefs.DRIVER_GREGORY.equals(name);
+        prefs.setLastSource(useBt ? LauncherPrefs.SRC_BT : LauncherPrefs.SRC_LOCAL);
+        final Runnable startMusic = () -> nowPlaying.autoplay(useBt);
+        try {
+            if (announcer != null) announcer.stop();
+            announcer = new VoiceAnnouncer(this);
+            announcer.play(name, useBt, startMusic); // la musica arranca justo cuando termina el saludo
+        } catch (RuntimeException e) {
+            Log.w(TAG, "no se pudo reproducir el saludo", e);
+            startMusic.run();
+        }
+    }
+
+    void onDriverChosen(String name) {
+        int idx = prefs.driverIndexForName(name);
+        if (idx >= 0) {
+            onDriverChosen(idx);
+            return;
+        }
+        prefs.setDriver(name);
+        final boolean gregory = LauncherPrefs.DRIVER_GREGORY.equalsIgnoreCase(name);
         prefs.setLastSource(gregory ? LauncherPrefs.SRC_BT : LauncherPrefs.SRC_LOCAL);
         final Runnable startMusic = () -> nowPlaying.autoplay(gregory);
         try {
             if (announcer != null) announcer.stop();
             announcer = new VoiceAnnouncer(this);
-            announcer.play(name, startMusic); // la musica arranca justo cuando termina el saludo
+            announcer.play(name, gregory, startMusic);
         } catch (RuntimeException e) {
             Log.w(TAG, "no se pudo reproducir el saludo", e);
             startMusic.run();

@@ -10,6 +10,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
 import android.provider.Settings;
+import android.text.InputType;
 import android.util.DisplayMetrics;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -17,6 +18,7 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -118,14 +120,14 @@ final class SettingsDialog {
             "Apariencia",
             "Conducción",
             "Vehículo",
-            "Audio y Red",
+            "Multimedia y Red",
             "Sistema y OTA"
         };
         String[] descs = {
-            "Tema y diseño del auto",
-            "SCV, placa, GPS y piloto",
-            "Aceite, tanque y reportes",
-            "DSP, Bluetooth y permisos",
+            "Tema y diseño visual",
+            "SCV, conductores y GPS",
+            "Odómetro, tanque y reportes",
+            "Notificaciones, Wi-Fi y sistema",
             "Licencia, nube y GreSoft"
         };
 
@@ -245,35 +247,68 @@ final class SettingsDialog {
     // ---------- Pestaña 1: Apariencia y Vehiculo ----------
 
     private void buildAppearanceTab() {
-        LinearLayout c1 = card("Iluminación y tema de pantalla",
-                "En modo Automático el launcher cambia entre día y noche según el encendido de luces del vehículo; también puedes fijarlo manualmente.");
+        LinearLayout c1 = card("Iluminación de pantalla", null);
         LinearLayout row = row(c1);
-        final Button bAuto = pillBtn("Automático (Luces)", BLUE, null);
-        final Button bDay  = pillBtn("Manual Día", BLUE, null);
-        final Button bNight = pillBtn("Manual Noche", BLUE, null);
-        addWeighted(row, bAuto);
-        addWeighted(row, bDay);
-        addWeighted(row, bNight);
+
+        final LinearLayout tAuto = themeTile(R.drawable.wx_partly_cloudy, "Automático", "Por luces / hora", BLUE);
+        final LinearLayout tDay = themeTile(R.drawable.wx_sunny, "Modo Día", "Brillo claro", AMBER);
+        final LinearLayout tNight = themeTile(R.drawable.wx_clear_night, "Modo Noche", "Alto contraste", PINK);
+        addWeighted(row, tAuto);
+        addWeighted(row, tDay);
+        addWeighted(row, tNight);
 
         final Runnable paint = () -> {
             String m = a.prefs.themeMode();
-            setBtnSelected(bAuto, LauncherPrefs.THEME_AUTO.equals(m), BLUE);
-            setBtnSelected(bDay, LauncherPrefs.THEME_DAY.equals(m), BLUE);
-            setBtnSelected(bNight, LauncherPrefs.THEME_NIGHT.equals(m), BLUE);
+            paintThemeTile(tAuto, LauncherPrefs.THEME_AUTO.equals(m), BLUE);
+            paintThemeTile(tDay, LauncherPrefs.THEME_DAY.equals(m), AMBER);
+            paintThemeTile(tNight, LauncherPrefs.THEME_NIGHT.equals(m), PINK);
         };
-        bAuto.setOnClickListener(v -> { a.prefs.setThemeMode(LauncherPrefs.THEME_AUTO); paint.run(); a.applyTheme(); });
-        bDay.setOnClickListener(v -> { a.prefs.setThemeMode(LauncherPrefs.THEME_DAY); paint.run(); a.applyTheme(); });
-        bNight.setOnClickListener(v -> { a.prefs.setThemeMode(LauncherPrefs.THEME_NIGHT); paint.run(); a.applyTheme(); });
+        tAuto.setOnClickListener(v -> { a.prefs.setThemeMode(LauncherPrefs.THEME_AUTO); paint.run(); a.applyTheme(); });
+        tDay.setOnClickListener(v -> { a.prefs.setThemeMode(LauncherPrefs.THEME_DAY); paint.run(); a.applyTheme(); });
+        tNight.setOnClickListener(v -> { a.prefs.setThemeMode(LauncherPrefs.THEME_NIGHT); paint.run(); a.applyTheme(); });
         paint.run();
 
-        String activeDesc = RemoteManager.hasExternalPack()
-                ? "Pack externo instalado: v" + a.prefs.packVersion() + " (cargado desde almacenamiento local)."
-                : "Diseño original del Corsa · Variante actual: " + HomeDialogs.variantLabel(a.prefs.effectiveCarVariant())
-                  + (a.prefs.carAuto() ? " (automático por fecha)." : " (fijada manualmente).");
-        LinearLayout c2 = card("Diseño y variantes del vehículo", activeDesc);
+        // Tarjeta visual de diseño del vehículo con miniatura en vivo
+        String curVar = a.prefs.effectiveCarVariant();
+        boolean extPack = RemoteManager.hasExternalPack();
+        LinearLayout c2 = card("Diseño del vehículo", null);
+
+        LinearLayout carBanner = new LinearLayout(a);
+        carBanner.setOrientation(LinearLayout.HORIZONTAL);
+        carBanner.setGravity(Gravity.CENTER_VERTICAL);
+        carBanner.setPadding(px(10), px(8), px(10), px(8));
+        carBanner.setBackground(SakuraDialog.pill(0x28000000, 0x38FFFFFF, px(14), px(1)));
+
+        ImageView carThumb = new ImageView(a);
+        Bitmap preview = a.loadCarPreviewBitmap(curVar, true);
+        if (preview != null) carThumb.setImageBitmap(preview);
+        carThumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lpThumb = new LinearLayout.LayoutParams(px(140), px(76));
+        lpThumb.setMargins(0, 0, px(12), 0);
+        carBanner.addView(carThumb, lpThumb);
+
+        LinearLayout carMeta = new LinearLayout(a);
+        carMeta.setOrientation(LinearLayout.VERTICAL);
+        TextView carTitle = txt(extPack ? "Pack Externo v" + a.prefs.packVersion()
+                : HomeDialogs.variantLabel(curVar), 17, true, Color.WHITE);
+        TextView carSub = txt(extPack
+                ? "Cargado desde almacenamiento local"
+                : (a.prefs.carAuto()
+                        ? "Automático · " + HomeDialogs.variantDates(curVar)
+                        : "Manual · " + HomeDialogs.variantDates(curVar)),
+                12.5f, false, MUTED);
+        carSub.setPadding(0, px(2), 0, 0);
+        carMeta.addView(carTitle);
+        carMeta.addView(carSub);
+        carBanner.addView(carMeta, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        LinearLayout.LayoutParams lpBanner = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpBanner.setMargins(0, px(4), 0, px(8));
+        c2.addView(carBanner, lpBanner);
 
         LinearLayout r2 = row(c2);
-        addWeighted(r2, pillBtn("Variantes por fecha / manual", AMBER, v -> {
+        addWeighted(r2, pillBtn("Elegir variante", AMBER, v -> {
             dialog.dismiss();
             HomeDialogs.showCarPicker(a);
         }));
@@ -282,57 +317,179 @@ final class SettingsDialog {
             HomeDialogs.showZipImporter(a);
         }));
 
-        if (RemoteManager.hasExternalPack()) {
-            Button restore = fullBtn(c2, "Restaurar gráficos originales del Corsa", RED, v -> {
+        if (extPack) {
+            Button restore = fullBtn(c2, "Restaurar diseño original", RED, v -> {
                 RemoteManager.clearExternalPack(a.prefs);
                 a.reloadPackAndTheme();
-                Toast.makeText(a, "Gráficos originales restaurados", Toast.LENGTH_SHORT).show();
+                Toast.makeText(a, "Diseño original restaurado", Toast.LENGTH_SHORT).show();
                 selectTab(0);
             });
             restore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         }
     }
 
-    // ---------- Pestaña 2: Conduccion y Alertas ----------
+    private LinearLayout themeTile(int iconRes, String title, String sub, int color) {
+        LinearLayout tile = new LinearLayout(a);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(px(10), px(12), px(10), px(12));
+        tile.setClickable(true);
+
+        ImageView iv = new ImageView(a);
+        iv.setImageResource(iconRes);
+        iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lpIv = new LinearLayout.LayoutParams(px(34), px(34));
+        lpIv.setMargins(0, 0, 0, px(6));
+        tile.addView(iv, lpIv);
+
+        TextView tvT = txt(title, 15, true, Color.WHITE);
+        tvT.setGravity(Gravity.CENTER);
+        tile.addView(tvT);
+
+        TextView tvS = txt(sub, 11.5f, false, MUTED);
+        tvS.setGravity(Gravity.CENTER);
+        tvS.setPadding(0, px(2), 0, 0);
+        tile.addView(tvS);
+        return tile;
+    }
+
+    private void paintThemeTile(LinearLayout tile, boolean selected, int color) {
+        int fill = selected ? ((color & 0x00FFFFFF) | 0x55000000) : 0x1AFFFFFF;
+        tile.setBackground(SakuraDialog.pill(fill, selected ? color : 0x33FFFFFF, px(14), px(selected ? 2.5f : 1f)));
+    }
+
+    // ---------- Pestaña 2: Conduccion, SCV personalizable y Conductores ----------
 
     private void buildDrivingTab() {
-        LinearLayout c1 = card("Volumen automático por velocidad (SCV)",
-                "Compensa el ruido del motor y viento en carretera: sube +3 niveles al superar 60 km/h (2.5 s), +5 niveles sobre 85 km/h y restaura el nivel original al bajar de 45 km/h.");
+        // 1. SCV 100% personalizable
+        LinearLayout c1 = card("Volumen automático por velocidad (SCV)", null);
         LinearLayout r1 = row(c1);
         final Button scvOn = pillBtn("Activado", GREEN, null);
         final Button scvOff = pillBtn("Desactivado", GREEN, null);
         addWeighted(r1, scvOn);
         addWeighted(r1, scvOff);
-        final Runnable paintScv = () -> {
+
+        final TextView scvSummary = badge("", BLUE);
+        c1.addView(scvSummary);
+
+        final LinearLayout scvPanel = new LinearLayout(a);
+        scvPanel.setOrientation(LinearLayout.VERTICAL);
+        c1.addView(scvPanel);
+
+        final TextView vSpd1 = txt("", 15, true, Color.WHITE);
+        final TextView vBst1 = txt("", 15, true, GREEN);
+        final TextView vSpd2 = txt("", 15, true, Color.WHITE);
+        final TextView vBst2 = txt("", 15, true, GREEN);
+        final TextView vRest = txt("", 15, true, AMBER);
+
+        final Runnable[] refreshScvUi = new Runnable[1];
+        refreshScvUi[0] = () -> {
             boolean on = a.prefs.scvEnabled();
             setBtnSelected(scvOn, on, GREEN);
             setBtnSelected(scvOff, !on, GREEN);
+            scvPanel.setVisibility(on ? View.VISIBLE : View.GONE);
+            int s1 = a.prefs.scvSpeed1();
+            int b1 = a.prefs.scvBoost1();
+            int s2 = a.prefs.scvSpeed2();
+            int b2 = a.prefs.scvBoost2();
+            int sr = a.prefs.scvRestoreSpeed();
+            scvSummary.setText(on
+                    ? "+" + b1 + " a " + s1 + " km/h  ·  +" + b2 + " a " + s2 + " km/h  ·  Restaura ≤ " + sr + " km/h"
+                    : "SCV apagado (volumen manual)");
+            vSpd1.setText(s1 + " km/h");
+            vBst1.setText("+" + b1 + " niv.");
+            vSpd2.setText(s2 + " km/h");
+            vBst2.setText("+" + b2 + " niv.");
+            vRest.setText(sr + " km/h");
         };
-        scvOn.setOnClickListener(v -> { a.prefs.setScvEnabled(true); paintScv.run(); });
-        scvOff.setOnClickListener(v -> { a.prefs.setScvEnabled(false); a.onScvChanged(); paintScv.run(); });
-        paintScv.run();
 
-        LinearLayout c2 = card("Conductor activo",
-                "Asigna los kilómetros recorridos en los reportes mensuales de estadística al conductor seleccionado.");
-        LinearLayout r2 = row(c2);
-        final String d1Name = a.prefs.driver1();
-        final String d2Name = a.prefs.driver2();
-        final Button bD1 = pillBtn(d1Name, AMBER, null);
-        final Button bD2 = pillBtn(d2Name, AMBER, null);
-        addWeighted(r2, bD1);
-        addWeighted(r2, bD2);
+        LinearLayout rowN1 = row(scvPanel);
+        addWeighted(rowN1, stepperBox("Nivel 1 · Desde", vSpd1, BLUE,
+                () -> { a.prefs.setScvSpeed1(a.prefs.scvSpeed1() - 5); refreshScvUi[0].run(); },
+                () -> { a.prefs.setScvSpeed1(a.prefs.scvSpeed1() + 5); refreshScvUi[0].run(); }));
+        addWeighted(rowN1, stepperBox("Nivel 1 · Subir", vBst1, GREEN,
+                () -> { a.prefs.setScvBoost1(a.prefs.scvBoost1() - 1); refreshScvUi[0].run(); },
+                () -> { a.prefs.setScvBoost1(a.prefs.scvBoost1() + 1); refreshScvUi[0].run(); }));
+
+        LinearLayout rowN2 = row(scvPanel);
+        addWeighted(rowN2, stepperBox("Nivel 2 · Desde", vSpd2, BLUE,
+                () -> { a.prefs.setScvSpeed2(a.prefs.scvSpeed2() - 5); refreshScvUi[0].run(); },
+                () -> { a.prefs.setScvSpeed2(a.prefs.scvSpeed2() + 5); refreshScvUi[0].run(); }));
+        addWeighted(rowN2, stepperBox("Nivel 2 · Subir", vBst2, GREEN,
+                () -> { a.prefs.setScvBoost2(a.prefs.scvBoost2() - 1); refreshScvUi[0].run(); },
+                () -> { a.prefs.setScvBoost2(a.prefs.scvBoost2() + 1); refreshScvUi[0].run(); }));
+
+        LinearLayout rowR = row(scvPanel);
+        addWeighted(rowR, stepperBox("Restaurar volumen base al bajar de", vRest, AMBER,
+                () -> { a.prefs.setScvRestoreSpeed(a.prefs.scvRestoreSpeed() - 5); refreshScvUi[0].run(); },
+                () -> { a.prefs.setScvRestoreSpeed(a.prefs.scvRestoreSpeed() + 5); refreshScvUi[0].run(); }));
+
+        scvOn.setOnClickListener(v -> { a.prefs.setScvEnabled(true); refreshScvUi[0].run(); });
+        scvOff.setOnClickListener(v -> { a.prefs.setScvEnabled(false); a.onScvChanged(); refreshScvUi[0].run(); });
+        refreshScvUi[0].run();
+
+        // 2. Conductores (con boton pequeno y discreto para editar cantidad y nombres)
+        LinearLayout c2 = new LinearLayout(a);
+        c2.setOrientation(LinearLayout.VERTICAL);
+        c2.setPadding(px(16), px(12), px(16), px(12));
+        c2.setBackground(SakuraDialog.pill(CARD, 0x33FFFFFF, px(16), px(1)));
+        LinearLayout.LayoutParams lpC2 = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpC2.setMargins(0, 0, 0, px(10));
+        rightHost.addView(c2, lpC2);
+
+        LinearLayout drvHeader = new LinearLayout(a);
+        drvHeader.setOrientation(LinearLayout.HORIZONTAL);
+        drvHeader.setGravity(Gravity.CENTER_VERTICAL);
+        drvHeader.addView(txt("Conductor activo", 17, true, Color.WHITE),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView btnEditDrivers = txt("✎", 13.5f, true, MUTED);
+        btnEditDrivers.setGravity(Gravity.CENTER);
+        btnEditDrivers.setBackground(SakuraDialog.pill(0x1EFFFFFF, 0x33FFFFFF, px(10), px(1)));
+        btnEditDrivers.setPadding(px(9), px(4), px(9), px(4));
+        btnEditDrivers.setClickable(true);
+        btnEditDrivers.setOnClickListener(v -> showDriversEditorDialog());
+        drvHeader.addView(btnEditDrivers);
+        c2.addView(drvHeader);
+
+        TextView drvSub = txt("Asigna kilómetros al reporte mensual y fuente de música.", 12.5f, false, MUTED);
+        drvSub.setPadding(0, px(2), 0, px(8));
+        c2.addView(drvSub);
+
+        final int drvCount = a.prefs.driverCount();
+        final Button[] drvButtons = new Button[drvCount];
+        LinearLayout drvRow = null;
+        for (int i = 0; i < drvCount; i++) {
+            if (i % 2 == 0) drvRow = row(c2);
+            final int idx = i;
+            String dName = a.prefs.driverName(i);
+            String dSrc = LauncherPrefs.SRC_BT.equals(a.prefs.driverSource(i)) ? "BT" : "Local";
+            Button b = pillBtn(dName + " (" + dSrc + ")", AMBER, null);
+            drvButtons[i] = b;
+            addWeighted(drvRow, b);
+        }
+        if (drvCount % 2 == 1 && drvCount > 1 && drvRow != null) {
+            addWeighted(drvRow, new View(a));
+        }
+
         final Runnable paintDrv = () -> {
-            String cur = a.prefs.driver();
-            boolean isSecond = LauncherPrefs.DRIVER_SILVIA.equals(cur) || d2Name.equals(cur);
-            setBtnSelected(bD1, !isSecond, AMBER);
-            setBtnSelected(bD2, isSecond, AMBER);
+            int activeIdx = a.prefs.activeDriverIndex();
+            for (int i = 0; i < drvCount; i++) {
+                setBtnSelected(drvButtons[i], i == activeIdx, AMBER);
+            }
         };
-        bD1.setOnClickListener(v -> { a.prefs.setDriver(LauncherPrefs.DRIVER_GREGORY); paintDrv.run(); });
-        bD2.setOnClickListener(v -> { a.prefs.setDriver(LauncherPrefs.DRIVER_SILVIA); paintDrv.run(); });
+        for (int i = 0; i < drvCount; i++) {
+            final int idx = i;
+            drvButtons[i].setOnClickListener(v -> {
+                a.prefs.setDriver(a.prefs.driverName(idx));
+                paintDrv.run();
+            });
+        }
         paintDrv.run();
 
-        LinearLayout c3 = card("Pico y Placa (Quito)",
-                "Marca automáticamente con una insignia P en el calendario los días de restricción vehicular según el último dígito de tu placa.");
+        // 3. Pico y Placa (Quito)
+        LinearLayout c3 = card("Pico y Placa (Quito)", null);
         LinearLayout r3 = row(c3);
         final Button pOn = pillBtn("Activado", BLUE, null);
         final Button pOff = pillBtn("Desactivado", BLUE, null);
@@ -367,7 +524,7 @@ final class SettingsDialog {
             }
             picoDetail.setText(on
                     ? "Placa terminada en " + sel + ": restricción los " + picoDayName(sel) + " (06:00–09:30 y 16:00–20:00)."
-                    : "Alerta desactivada en el calendario.");
+                    : "Insignia de restricción desactivada en el calendario.");
         };
         pOn.setOnClickListener(v -> { a.prefs.setPicoEnabled(true); paintPico.run(); });
         pOff.setOnClickListener(v -> { a.prefs.setPicoEnabled(false); paintPico.run(); });
@@ -377,8 +534,8 @@ final class SettingsDialog {
         }
         paintPico.run();
 
-        LinearLayout c4 = card("Navegador GPS predeterminado",
-                "Elige la aplicación de mapas que se abrirá al pulsar el acceso directo de navegación o el minimapa principal.");
+        // 4. Navegador GPS
+        LinearLayout c4 = card("Navegador GPS predeterminado", null);
         LinearLayout r4 = row(c4);
         final Button nWaze = pillBtn("Waze", GREEN, null);
         final Button nMaps = pillBtn("Google Maps", GREEN, null);
@@ -394,6 +551,136 @@ final class SettingsDialog {
         paintNav.run();
     }
 
+    private LinearLayout stepperBox(String label, TextView valueView, int accent,
+                                    final Runnable onMinus, final Runnable onPlus) {
+        LinearLayout box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(px(10), px(8), px(10), px(8));
+        box.setBackground(SakuraDialog.pill(0x1C000000, 0x33FFFFFF, px(12), px(1)));
+
+        TextView lbl = txt(label, 11.5f, false, MUTED);
+        lbl.setPadding(0, 0, 0, px(5));
+        box.addView(lbl);
+
+        LinearLayout ctrl = new LinearLayout(a);
+        ctrl.setOrientation(LinearLayout.HORIZONTAL);
+        ctrl.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView btnM = stepBtn("−", accent, onMinus);
+        TextView btnP = stepBtn("+", accent, onPlus);
+        valueView.setGravity(Gravity.CENTER);
+        ctrl.addView(btnM);
+        ctrl.addView(valueView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        ctrl.addView(btnP);
+        box.addView(ctrl);
+        return box;
+    }
+
+    private TextView stepBtn(String sym, int accent, final Runnable action) {
+        TextView b = txt(sym, 18, true, Color.WHITE);
+        b.setGravity(Gravity.CENTER);
+        b.setBackground(SakuraDialog.pill((accent & 0x00FFFFFF) | 0x44000000, accent, px(10), px(1.5f)));
+        b.setLayoutParams(new LinearLayout.LayoutParams(px(38), px(34)));
+        b.setClickable(true);
+        b.setOnClickListener(v -> action.run());
+        return b;
+    }
+
+    private void showDriversEditorDialog() {
+        final SakuraDialog sd = new SakuraDialog(a, "Configurar conductores", 0.64f);
+        sd.label("Cantidad de conductores (1 a 4):");
+        final int[] count = {a.prefs.driverCount()};
+        final Button[] cntBtns = new Button[4];
+        LinearLayout cntRow = sd.row();
+
+        final LinearLayout listHost = new LinearLayout(a);
+        listHost.setOrientation(LinearLayout.VERTICAL);
+
+        final EditText[] inputs = new EditText[LauncherPrefs.MAX_DRIVERS];
+        final String[] sources = new String[LauncherPrefs.MAX_DRIVERS];
+        for (int i = 0; i < LauncherPrefs.MAX_DRIVERS; i++) {
+            sources[i] = a.prefs.driverSource(i);
+        }
+
+        final Runnable rebuildRows = () -> {
+            for (int i = 0; i < LauncherPrefs.MAX_DRIVERS; i++) {
+                if (inputs[i] != null) {
+                    String curTxt = inputs[i].getText().toString().trim();
+                    if (!curTxt.isEmpty()) a.prefs.setDriverName(i, curTxt);
+                }
+            }
+            listHost.removeAllViews();
+            for (int i = 0; i < 4; i++) sd.select(cntBtns[i], (i + 1) == count[0], BLUE);
+
+            for (int i = 0; i < count[0]; i++) {
+                final int idx = i;
+                LinearLayout r = new LinearLayout(a);
+                r.setOrientation(LinearLayout.HORIZONTAL);
+                r.setGravity(Gravity.CENTER_VERTICAL);
+                r.setPadding(0, px(4), 0, px(4));
+
+                EditText ed = new EditText(a);
+                ed.setText(a.prefs.driverName(i));
+                ed.setHint("Conductor " + (i + 1));
+                ed.setTextColor(Color.WHITE);
+                ed.setHintTextColor(0x88FFFFFF);
+                ed.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                ed.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+                ed.setBackground(SakuraDialog.pill(0x28FFFFFF, PINK, px(12), px(1.5f)));
+                ed.setPadding(px(12), px(8), px(12), px(8));
+                inputs[i] = ed;
+                LinearLayout.LayoutParams lpEd = new LinearLayout.LayoutParams(
+                        0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                lpEd.setMargins(0, 0, px(8), 0);
+                r.addView(ed, lpEd);
+
+                final Button srcBtn = sd.button("", AMBER, null);
+                final Runnable paintSrc = () -> {
+                    boolean bt = LauncherPrefs.SRC_BT.equals(sources[idx]);
+                    srcBtn.setText(bt ? "Bluetooth" : "Música Local");
+                    sd.select(srcBtn, bt, BLUE);
+                };
+                srcBtn.setOnClickListener(v -> {
+                    sources[idx] = LauncherPrefs.SRC_BT.equals(sources[idx])
+                            ? LauncherPrefs.SRC_LOCAL : LauncherPrefs.SRC_BT;
+                    paintSrc.run();
+                });
+                paintSrc.run();
+                r.addView(srcBtn, new LinearLayout.LayoutParams(px(155), LinearLayout.LayoutParams.WRAP_CONTENT));
+                listHost.addView(r);
+            }
+        };
+
+        for (int i = 0; i < 4; i++) {
+            final int n = i + 1;
+            Button b = sd.button(String.valueOf(n), BLUE, v -> {
+                count[0] = n;
+                rebuildRows.run();
+            });
+            cntBtns[i] = b;
+            sd.add(cntRow, b);
+        }
+        sd.content.addView(listHost);
+        rebuildRows.run();
+
+        LinearLayout actions = sd.row();
+        sd.add(actions, sd.button("Cancelar", RED, v -> sd.dismiss()));
+        sd.add(actions, sd.button("Guardar", GREEN, v -> {
+            a.prefs.setDriverCount(count[0]);
+            for (int i = 0; i < count[0]; i++) {
+                String nm = inputs[i].getText().toString().trim();
+                if (!nm.isEmpty()) a.prefs.setDriverName(i, nm);
+                a.prefs.setDriverSource(i, sources[i]);
+            }
+            if (a.prefs.driverIndexForName(a.prefs.driver()) < 0) {
+                a.prefs.setDriver(a.prefs.driverName(0));
+            }
+            sd.dismiss();
+            selectTab(1);
+        }));
+        sd.show();
+    }
+
     private static String picoDayName(int digit) {
         switch (digit) {
             case 1: case 2: return "Lunes";
@@ -404,56 +691,109 @@ final class SettingsDialog {
         }
     }
 
-    // ---------- Pestaña 3: Mantenimiento y Vehiculo ----------
+    // ---------- Pestaña 3: Mantenimiento y Vehiculo (visual) ----------
 
     private void buildVehicleTab() {
         int curKm = Odometer.currentKm(a);
-        int remKm = Odometer.lastChangeKm(a) + Odometer.intervalKm(a) - curKm;
-        String odoBadge = remKm >= 0
-                ? "Odómetro: " + curKm + " km · Faltan " + remKm + " km para cambio"
-                : "Odómetro: " + curKm + " km · ¡Aceite vencido hace " + (-remKm) + " km!";
+        int interval = Math.max(500, Odometer.intervalKm(a));
+        int lastOil = Odometer.lastChangeKm(a);
+        int usedKm = Math.max(0, curKm - lastOil);
+        int remKm = lastOil + interval - curKm;
+        float oilPct = Math.max(0f, Math.min(1f, usedKm / (float) interval));
+        int oilColor = remKm <= 0 ? RED : (remKm <= LauncherPrefs.OIL_WARN_KM ? AMBER : GREEN);
 
-        LinearLayout c1 = card("Odómetro y mantenimiento de aceite",
-                "Calibra el kilometraje acumulado del tablero y define cada cuántos kilómetros corresponde el cambio de aceite.");
-        c1.addView(badge(odoBadge, remKm >= 0 ? GREEN : RED));
+        LinearLayout c1 = card("Odómetro y aceite", null);
+        LinearLayout odoRow = new LinearLayout(a);
+        odoRow.setOrientation(LinearLayout.HORIZONTAL);
+        odoRow.setGravity(Gravity.CENTER_VERTICAL);
+        odoRow.addView(txt(String.format(Locale.US, "%,d km", curKm).replace(',', ' '), 24, true, Color.WHITE),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView oilPill = txt(remKm >= 0 ? "Faltan " + remKm + " km" : "Vencido +" + (-remKm) + " km",
+                13, true, Color.WHITE);
+        oilPill.setBackground(SakuraDialog.pill((oilColor & 0x00FFFFFF) | 0x55000000, oilColor, px(10), px(1.5f)));
+        oilPill.setPadding(px(10), px(5), px(10), px(5));
+        odoRow.addView(oilPill);
+        c1.addView(odoRow);
+        c1.addView(progressBar(oilPct, oilColor, "Vida del aceite: " + usedKm + " / " + interval + " km"));
         fullBtn(c1, "Calibrar odómetro y aceite", AMBER, v -> {
             dialog.dismiss();
             HomeDialogs.showOdometer(a);
         });
 
-        String fuelBadge = String.format(Locale.US, "Tanque estimado: %.1f L / %.0f L · Tarifa: $%.2f / gal",
-                a.prefs.liters(), a.prefs.tankCapacity(), a.prefs.price());
-        LinearLayout c2 = card("Nivel y consumo de combustible",
-                "Registra recargas en dólares o galones, actualiza el precio del combustible o ajusta los litros reales en tanque.");
-        c2.addView(badge(fuelBadge, BLUE));
+        float liters = a.prefs.liters();
+        float cap = Math.max(1f, a.prefs.tankCapacity());
+        float fuelPct = Math.max(0f, Math.min(1f, liters / cap));
+        int fuelColor = fuelPct < 0.20f ? RED : (fuelPct < 0.40f ? AMBER : BLUE);
+
+        LinearLayout c2 = card("Combustible", null);
+        LinearLayout fuelRow = new LinearLayout(a);
+        fuelRow.setOrientation(LinearLayout.HORIZONTAL);
+        fuelRow.setGravity(Gravity.CENTER_VERTICAL);
+        fuelRow.addView(txt(String.format(Locale.US, "%.1f L / %.0f L", liters, cap), 22, true, Color.WHITE),
+                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        TextView tariffPill = txt(String.format(Locale.US, "%d%% · $%.2f/gal", Math.round(fuelPct * 100f), a.prefs.price()),
+                13, true, Color.WHITE);
+        tariffPill.setBackground(SakuraDialog.pill((fuelColor & 0x00FFFFFF) | 0x55000000, fuelColor, px(10), px(1.5f)));
+        tariffPill.setPadding(px(10), px(5), px(10), px(5));
+        fuelRow.addView(tariffPill);
+        c2.addView(fuelRow);
+        c2.addView(progressBar(fuelPct, fuelColor, "Nivel estimado en tanque"));
         fullBtn(c2, "Registrar recarga / calibrar tanque", BLUE, v -> {
             dialog.dismiss();
             HomeDialogs.showFuel(a);
         });
 
-        LinearLayout c3 = card("Calendario y reportes mensuales (PNG)",
-                "Revisa feriados de Ecuador, notas diarias y exporta el resumen estadístico del mes anterior o actual.");
+        LinearLayout c3 = card("Calendario y reportes mensuales",
+                "Notas diarias, Pico y Placa y exportación PNG.");
         fullBtn(c3, "Abrir Calendario y Reportes", GREEN, v -> {
             dialog.dismiss();
             CalendarDialog.show(a);
         });
     }
 
-    // ---------- Pestaña 4: Audio y Red ----------
+    private LinearLayout progressBar(float fraction, int color, String caption) {
+        LinearLayout wrap = new LinearLayout(a);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams lpWrap = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lpWrap.setMargins(0, px(8), 0, px(8));
+        wrap.setLayoutParams(lpWrap);
+
+        FrameLayout track = new FrameLayout(a);
+        track.setBackground(SakuraDialog.pill(0x33FFFFFF, 0x33FFFFFF, px(6), px(1)));
+        track.setLayoutParams(new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, px(12)));
+
+        final View fill = new View(a);
+        fill.setBackground(SakuraDialog.pill(color, color, px(6), 0));
+        track.addView(fill, new FrameLayout.LayoutParams(0, FrameLayout.LayoutParams.MATCH_PARENT));
+        track.post(() -> {
+            int w = Math.max(px(10), Math.round(track.getWidth() * fraction));
+            fill.getLayoutParams().width = fraction <= 0.01f ? 0 : w;
+            fill.requestLayout();
+        });
+        wrap.addView(track);
+
+        TextView capTv = txt(caption, 11.5f, false, MUTED);
+        capTv.setPadding(0, px(4), 0, 0);
+        wrap.addView(capTv);
+        return wrap;
+    }
+
+    // ---------- Pestaña 4: Multimedia y Red ----------
 
     private void buildAudioNetTab() {
         boolean notifOk = isNotificationListenerEnabled();
         LinearLayout c2 = card("Permiso de reproductor multimedia",
-                "Necesario para mostrar carátulas, nombre de canción y controlar Spotify o reproductores externos desde el inicio.");
-        c2.addView(badge(notifOk ? "Estado: PERMISO CONCEDIDO" : "Estado: PERMISO PENDIENTE DE ACTIVAR",
+                "Muestra carátulas y controla Spotify u otras apps desde el inicio.");
+        c2.addView(badge(notifOk ? "Estado: CONCEDIDO" : "Estado: PENDIENTE DE ACTIVAR",
                 notifOk ? GREEN : RED));
         fullBtn(c2, "Configurar acceso a notificaciones", notifOk ? GREEN : AMBER, v -> {
             dialog.dismiss();
             a.openNotificationListenerSettings();
         });
 
-        LinearLayout c3 = card("Ajustes nativos del radio Android",
-                "Accede a la configuración general del sistema para conectar Wi-Fi, cambiar hora o revisar almacenamiento.");
+        LinearLayout c3 = card("Ajustes del sistema Android",
+                "Wi-Fi, fecha y hora, almacenamiento y aplicaciones del radio.");
         fullBtn(c3, "Abrir Ajustes de Android", 0xFF9B5DE5, v -> {
             dialog.dismiss();
             a.startActivity(new Intent(Settings.ACTION_SETTINGS));

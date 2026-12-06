@@ -305,7 +305,7 @@ final class HomeDialogs {
         if (v == null) return "Clásico";
         switch (v) {
             case "carnaval": return "Carnaval";
-            case "amor": return "Amor";
+            case "amor": return "San Valentín";
             case "halloween": return "Halloween";
             case "navidad": return "Navidad";
             case "anio_viejo": return "Año Viejo";
@@ -314,44 +314,97 @@ final class HomeDialogs {
         }
     }
 
-    /** Las 7 variantes del auto: cambio automatico por fecha (por defecto) o seleccion manual. */
-    static void showCarPicker(final WebHomeActivity a) {
-        final SakuraDialog sd = new SakuraDialog(a, "Variante del auto", 0.62f);
-        final String today = LauncherPrefs.variantForDate(java.util.Calendar.getInstance());
-        sd.label("Ahora: " + variantLabel(a.prefs.effectiveCarVariant())
-                + (a.prefs.carAuto() ? "  (automático, hoy toca " + variantLabel(today) + ")" : "  (manual)"));
+    static String variantDates(String v) {
+        if (v == null) return "Resto del año";
+        switch (v) {
+            case "carnaval": return "5 – 9 Febrero";
+            case "amor": return "10 – 16 Febrero";
+            case "halloween": return "1 Oct – 1 Nov";
+            case "navidad": return "1 – 25 Diciembre";
+            case "anio_viejo": return "26 – 31 Diciembre";
+            case "anio_nuevo": return "1 – 6 Enero";
+            default: return "Resto del año";
+        }
+    }
 
-        final Button auto = sd.fullButton("Automático por fecha", GREEN, null);
-        final List<Button> buttons = new ArrayList<>();
+    /** Las 7 variantes del auto con vista previa real y rango de fechas automaticas. */
+    static void showCarPicker(final WebHomeActivity a) {
+        final SakuraDialog sd = new SakuraDialog(a, "Variante del auto", 0.78f);
+        final String today = LauncherPrefs.variantForDate(java.util.Calendar.getInstance());
+        sd.label("Actual: " + variantLabel(a.prefs.effectiveCarVariant())
+                + (a.prefs.carAuto() ? "  ·  Automático (hoy: " + variantLabel(today) + ")" : "  ·  Fijado manualmente"));
+
+        final Button auto = sd.fullButton("Automático por fecha  (hoy: " + variantLabel(today) + ")", GREEN, null);
         final String[] names = LauncherPrefs.CAR_VARIANTS;
-        final Runnable paint = () -> {
-            boolean isAuto = a.prefs.carAuto();
-            sd.select(auto, isAuto, GREEN);
-            for (int i = 0; i < names.length; i++) {
-                sd.select(buttons.get(i), !isAuto && names[i].equals(a.prefs.carVariant()), AMBER);
-            }
-        };
+        final List<LinearLayout> cards = new ArrayList<>();
+        final boolean isAuto = a.prefs.carAuto();
+        sd.select(auto, isAuto, GREEN);
+
         auto.setOnClickListener(x -> {
             a.prefs.setCarAuto(true);
             a.refreshCar();
             sd.dismiss();
         });
 
-        sd.label("O elige una variante a mano");
+        sd.label("Elige un diseño manual (se muestran sus fechas automáticas):");
         LinearLayout row = null;
         for (int i = 0; i < names.length; i++) {
             if (i % 2 == 0) row = sd.row();
             final String v = names[i];
-            Button b = sd.button(variantLabel(v), AMBER, x -> {
+            boolean selected = !isAuto && v.equals(a.prefs.carVariant());
+            boolean isToday = v.equals(today);
+
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(sd.px(10), sd.px(8), sd.px(10), sd.px(8));
+            card.setClickable(true);
+            card.setBackground(SakuraDialog.pill(
+                    selected ? 0xCCFFB020 : (isToday ? 0x2806D6A0 : 0x1EFFFFFF),
+                    selected ? Color.WHITE : (isToday ? GREEN : AMBER),
+                    sd.px(14), sd.px(selected ? 2.5f : 1.5f)));
+
+            ImageView thumb = new ImageView(a);
+            android.graphics.Bitmap preview = a.loadCarPreviewBitmap(v, true);
+            if (preview != null) thumb.setImageBitmap(preview);
+            thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            thumb.setBackground(SakuraDialog.pill(0x55000000, 0x33FFFFFF, sd.px(10), sd.px(1)));
+            thumb.setPadding(sd.px(4), sd.px(4), sd.px(4), sd.px(4));
+            LinearLayout.LayoutParams lpThumb = new LinearLayout.LayoutParams(sd.px(116), sd.px(66));
+            lpThumb.setMargins(0, 0, sd.px(10), 0);
+            card.addView(thumb, lpThumb);
+
+            LinearLayout info = new LinearLayout(a);
+            info.setOrientation(LinearLayout.VERTICAL);
+
+            TextView tvName = new TextView(a);
+            tvName.setText(variantLabel(v));
+            tvName.setTextColor(Color.WHITE);
+            tvName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            tvName.setTypeface(Typeface.DEFAULT_BOLD);
+            info.addView(tvName);
+
+            TextView tvDates = new TextView(a);
+            tvDates.setText(variantDates(v) + (isToday ? "  ·  Hoy" : ""));
+            tvDates.setTextColor(selected ? 0xFF1A1038 : (isToday ? 0xFF7FFFD4 : 0xFFC8D4EE));
+            tvDates.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            if (isToday) tvDates.setTypeface(Typeface.DEFAULT_BOLD);
+            tvDates.setPadding(0, sd.px(2), 0, 0);
+            info.addView(tvDates);
+
+            card.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            card.setOnClickListener(x -> {
                 a.prefs.setCarAuto(false);
                 a.prefs.setCarVariant(v);
                 a.refreshCar();
                 sd.dismiss();
             });
-            buttons.add(b);
-            sd.add(row, b);
+            cards.add(card);
+            sd.add(row, card);
         }
-        paint.run();
+        if (names.length % 2 == 1 && row != null) {
+            sd.add(row, new View(a));
+        }
         sd.fullButton("Cerrar", RED, v -> sd.dismiss());
         sd.show();
     }
@@ -395,46 +448,7 @@ final class HomeDialogs {
     }
 
     static void showAppDrawer(final WebHomeActivity a) {
-        final SakuraDialog sd = new SakuraDialog(a, "Aplicaciones", 0.84f);
-        final android.content.pm.PackageManager pm = a.getPackageManager();
-        android.content.Intent main = new android.content.Intent(android.content.Intent.ACTION_MAIN, null);
-        main.addCategory(android.content.Intent.CATEGORY_LAUNCHER);
-        java.util.List<android.content.pm.ResolveInfo> apps = pm.queryIntentActivities(main, 0);
-        java.util.Collections.sort(apps, (x, y) ->
-                String.valueOf(x.loadLabel(pm)).compareToIgnoreCase(String.valueOf(y.loadLabel(pm))));
-
-        LinearLayout row = null;
-        int count = 0;
-        for (final android.content.pm.ResolveInfo ri : apps) {
-            final String pkg = ri.activityInfo.packageName;
-            if (a.getPackageName().equals(pkg)) continue;
-            if (count % 2 == 0) row = sd.row();
-            String label = String.valueOf(ri.loadLabel(pm));
-            Button b = sd.button(label, BLUE, v -> {
-                android.content.Intent launch = pm.getLaunchIntentForPackage(pkg);
-                if (launch != null) {
-                    sd.dismiss();
-                    a.startActivity(launch);
-                } else {
-                    android.widget.Toast.makeText(a, "No se pudo abrir " + label,
-                            android.widget.Toast.LENGTH_SHORT).show();
-                }
-            });
-            try {
-                android.graphics.drawable.Drawable icon = ri.loadIcon(pm);
-                icon.setBounds(0, 0, sd.px(30), sd.px(30));
-                b.setCompoundDrawables(icon, null, null, null);
-                b.setCompoundDrawablePadding(sd.px(10));
-                b.setGravity(android.view.Gravity.START | android.view.Gravity.CENTER_VERTICAL);
-            } catch (Exception ignored) { }
-            sd.add(row, b);
-            count++;
-        }
-        if (count % 2 == 1 && row != null) {
-            sd.add(row, new android.view.View(a));
-        }
-        sd.fullButton("Cerrar", RED, v -> sd.dismiss());
-        sd.show();
+        AppDrawerDialog.show(a);
     }
 
     static void showNavChooser(final WebHomeActivity a) {
@@ -492,25 +506,26 @@ final class HomeDialogs {
     }
 
     static SakuraDialog showDriverPrompt(final WebHomeActivity a) {
-        final SakuraDialog sd = new SakuraDialog(a, "¿Quién conduce hoy?", 0.56f);
-        sd.label("Selecciona el conductor para registrar el recorrido:");
-        LinearLayout row = sd.row();
-        String d1 = a.prefs.driver1();
-        String d2 = a.prefs.driver2();
-        Button b1 = sd.button(d1, AMBER, v -> {
-            sd.dismiss();
-            a.onDriverChosen(LauncherPrefs.DRIVER_GREGORY);
-        });
-        Button b2 = sd.button(d2, AMBER, v -> {
-            sd.dismiss();
-            a.onDriverChosen(LauncherPrefs.DRIVER_SILVIA);
-        });
-        String cur = a.prefs.driver();
-        boolean isSecond = LauncherPrefs.DRIVER_SILVIA.equals(cur) || d2.equals(cur);
-        sd.select(b1, !isSecond, AMBER);
-        sd.select(b2, isSecond, AMBER);
-        sd.add(row, b1);
-        sd.add(row, b2);
+        final SakuraDialog sd = new SakuraDialog(a, "¿Quién conduce hoy?", 0.60f);
+        sd.label("Elige el conductor para iniciar el saludo y su música:");
+        int count = a.prefs.driverCount();
+        int activeIdx = a.prefs.activeDriverIndex();
+        LinearLayout row = null;
+        for (int i = 0; i < count; i++) {
+            if (i % 2 == 0) row = sd.row();
+            final int idx = i;
+            String name = a.prefs.driverName(i);
+            String srcTag = LauncherPrefs.SRC_BT.equals(a.prefs.driverSource(i)) ? "BT" : "Local";
+            Button b = sd.button(name + "  ·  " + srcTag, AMBER, v -> {
+                sd.dismiss();
+                a.onDriverChosen(idx);
+            });
+            sd.select(b, i == activeIdx, AMBER);
+            sd.add(row, b);
+        }
+        if (count % 2 == 1 && count > 1 && row != null) {
+            sd.add(row, new View(a));
+        }
         sd.fullButton("Cerrar", RED, v -> sd.dismiss());
         sd.show();
         return sd;

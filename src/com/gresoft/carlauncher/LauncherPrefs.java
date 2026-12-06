@@ -34,6 +34,13 @@ final class LauncherPrefs {
 
     static final String DRIVER_GREGORY = "Gregory";
     static final String DRIVER_SILVIA = "Silvia";
+    static final int MAX_DRIVERS = 4;
+
+    static final int DEFAULT_SCV_SPEED_1 = 60;
+    static final int DEFAULT_SCV_BOOST_1 = 3;
+    static final int DEFAULT_SCV_SPEED_2 = 85;
+    static final int DEFAULT_SCV_BOOST_2 = 5;
+    static final int DEFAULT_SCV_RESTORE = 45;
 
     /** Ultima fuente de audio activa: Bluetooth o USB/nativa (reproductor de Jancar). */
     static final String SRC_BT = "BT";
@@ -234,7 +241,7 @@ final class LauncherPrefs {
         p.edit().putString("app_order", sb.toString()).apply();
     }
 
-    /** "M" = Principales, "S" = Sistema y Ajustes; null si el usuario no ha movido esa app. */
+    /** "M" = Principales, "S" = Sistema y Ajustes, o nombre de carpeta personalizado. */
     String appFolder(String key) {
         try {
             JSONObject o = new JSONObject(p.getString("app_folders", "{}"));
@@ -245,13 +252,97 @@ final class LauncherPrefs {
     }
 
     void setAppFolder(String key, boolean main) {
+        setAppCategory(key, main ? "M" : "S");
+    }
+
+    void setAppCategory(String key, String category) {
         try {
             JSONObject o = new JSONObject(p.getString("app_folders", "{}"));
-            o.put(key, main ? "M" : "S");
+            if (category == null || category.trim().isEmpty()) o.remove(key);
+            else o.put(key, category.trim());
             p.edit().putString("app_folders", o.toString()).apply();
-        } catch (Exception ignored) {
-            // sin cambio
+        } catch (Exception ignored) { }
+    }
+
+    /** Tamano de iconos en el cajon de apps: 0 = Mediano, 1 = Grande (defecto), 2 = Extra Grande. */
+    int appIconSize() {
+        return Math.max(0, Math.min(2, p.getInt("app_icon_size", 1)));
+    }
+
+    void setAppIconSize(int size) {
+        p.edit().putInt("app_icon_size", Math.max(0, Math.min(2, size))).apply();
+    }
+
+    /** Carpetas personalizadas creadas por el usuario en el cajon de apps. */
+    List<String> customFolders() {
+        List<String> out = new ArrayList<>();
+        try {
+            JSONArray a = new JSONArray(p.getString("app_custom_folders", "[]"));
+            for (int i = 0; i < a.length(); i++) {
+                String name = a.optString(i, "").trim();
+                if (!name.isEmpty() && !out.contains(name)) out.add(name);
+            }
+        } catch (Exception ignored) { }
+        return out;
+    }
+
+    void addCustomFolder(String name) {
+        String clean = name == null ? "" : name.trim();
+        if (clean.isEmpty()) return;
+        List<String> list = customFolders();
+        for (String existing : list) {
+            if (existing.equalsIgnoreCase(clean)) return;
         }
+        list.add(clean);
+        saveCustomFolders(list);
+    }
+
+    void renameCustomFolder(String oldName, String newName) {
+        String clean = newName == null ? "" : newName.trim();
+        if (clean.isEmpty() || oldName == null) return;
+        List<String> list = customFolders();
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).equals(oldName)) {
+                list.set(i, clean);
+                break;
+            }
+        }
+        saveCustomFolders(list);
+        try {
+            JSONObject o = new JSONObject(p.getString("app_folders", "{}"));
+            java.util.Iterator<String> it = o.keys();
+            List<String> toUpdate = new ArrayList<>();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (oldName.equals(o.optString(k))) toUpdate.add(k);
+            }
+            for (String k : toUpdate) o.put(k, clean);
+            p.edit().putString("app_folders", o.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    void deleteCustomFolder(String name) {
+        if (name == null) return;
+        List<String> list = customFolders();
+        list.remove(name);
+        saveCustomFolders(list);
+        try {
+            JSONObject o = new JSONObject(p.getString("app_folders", "{}"));
+            java.util.Iterator<String> it = o.keys();
+            List<String> toRemove = new ArrayList<>();
+            while (it.hasNext()) {
+                String k = it.next();
+                if (name.equals(o.optString(k))) toRemove.add(k);
+            }
+            for (String k : toRemove) o.remove(k);
+            p.edit().putString("app_folders", o.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private void saveCustomFolders(List<String> list) {
+        JSONArray a = new JSONArray();
+        for (String s : list) a.put(s);
+        p.edit().putString("app_custom_folders", a.toString()).apply();
     }
 
     // ---------- Calendario: notas por dia ----------
@@ -334,7 +425,7 @@ final class LauncherPrefs {
 
     // ---------- Estadisticas mensuales (reporte) ----------
 
-    /** Suma km recorridos del mes: total y por conductor (Gregory / Silvia). */
+    /** Suma km recorridos del mes: total y por conductor. */
     void addDistance(float km, String driver) {
         String ym = currentMonthKey();
         SharedPreferences.Editor e = p.edit();
@@ -343,7 +434,19 @@ final class LauncherPrefs {
         if (who != null) {
             e.putFloat("ms_" + ym + "_km_" + who, p.getFloat("ms_" + ym + "_km_" + who, 0f) + km);
         }
+        int idx = driverIndexForName(driver);
+        if (idx >= 0) {
+            e.putFloat("ms_" + ym + "_km_d" + idx, p.getFloat("ms_" + ym + "_km_d" + idx, 0f) + km);
+        }
         e.apply();
+    }
+
+    float driverMonthKm(String ym, int idx) {
+        float v = p.getFloat("ms_" + ym + "_km_d" + idx, -1f);
+        if (v >= 0f) return v;
+        if (idx == 0) return p.getFloat("ms_" + ym + "_km_g", 0f);
+        if (idx == 1) return p.getFloat("ms_" + ym + "_km_s", 0f);
+        return 0f;
     }
 
     String lastSeenMonth() {
@@ -412,6 +515,56 @@ final class LauncherPrefs {
 
     void setScvEnabled(boolean on) {
         p.edit().putBoolean("scv", on).apply();
+    }
+
+    int scvSpeed1() {
+        return Math.max(20, Math.min(130, p.getInt("scv_spd1", DEFAULT_SCV_SPEED_1)));
+    }
+
+    void setScvSpeed1(int kmh) {
+        int v = Math.max(20, Math.min(130, kmh));
+        SharedPreferences.Editor e = p.edit().putInt("scv_spd1", v);
+        if (scvRestoreSpeed() >= v) e.putInt("scv_rest", Math.max(10, v - 10));
+        if (scvSpeed2() <= v) e.putInt("scv_spd2", Math.min(160, v + 15));
+        e.apply();
+    }
+
+    int scvBoost1() {
+        return Math.max(1, Math.min(12, p.getInt("scv_bst1", DEFAULT_SCV_BOOST_1)));
+    }
+
+    void setScvBoost1(int steps) {
+        int v = Math.max(1, Math.min(12, steps));
+        SharedPreferences.Editor e = p.edit().putInt("scv_bst1", v);
+        if (scvBoost2() < v) e.putInt("scv_bst2", v);
+        e.apply();
+    }
+
+    int scvSpeed2() {
+        return Math.max(scvSpeed1() + 5, Math.min(160, p.getInt("scv_spd2", DEFAULT_SCV_SPEED_2)));
+    }
+
+    void setScvSpeed2(int kmh) {
+        int min = scvSpeed1() + 5;
+        p.edit().putInt("scv_spd2", Math.max(min, Math.min(160, kmh))).apply();
+    }
+
+    int scvBoost2() {
+        return Math.max(scvBoost1(), Math.min(15, p.getInt("scv_bst2", DEFAULT_SCV_BOOST_2)));
+    }
+
+    void setScvBoost2(int steps) {
+        p.edit().putInt("scv_bst2", Math.max(scvBoost1(), Math.min(15, steps))).apply();
+    }
+
+    int scvRestoreSpeed() {
+        int max = Math.max(10, scvSpeed1() - 5);
+        return Math.max(10, Math.min(max, p.getInt("scv_rest", DEFAULT_SCV_RESTORE)));
+    }
+
+    void setScvRestoreSpeed(int kmh) {
+        int max = Math.max(10, scvSpeed1() - 5);
+        p.edit().putInt("scv_rest", Math.max(10, Math.min(max, kmh))).apply();
     }
 
     /** Pico y placa de Quito en el calendario (desactivado por defecto). */
@@ -497,6 +650,57 @@ final class LauncherPrefs {
 
     void setTankCapacity(float liters) {
         p.edit().putFloat("tank_capacity_l", liters).apply();
+    }
+
+    int driverCount() {
+        return Math.max(1, Math.min(MAX_DRIVERS, p.getInt("driver_count", 2)));
+    }
+
+    void setDriverCount(int count) {
+        p.edit().putInt("driver_count", Math.max(1, Math.min(MAX_DRIVERS, count))).apply();
+    }
+
+    String driverName(int idx) {
+        if (idx == 0) return driver1();
+        if (idx == 1) return driver2();
+        return p.getString("driver_" + (idx + 1), "Conductor " + (idx + 1));
+    }
+
+    void setDriverName(int idx, String name) {
+        String clean = (name == null || name.trim().isEmpty())
+                ? (idx == 0 ? DRIVER_GREGORY : idx == 1 ? DRIVER_SILVIA : "Conductor " + (idx + 1))
+                : name.trim();
+        if (idx == 0) setDriver1(clean);
+        else if (idx == 1) setDriver2(clean);
+        else p.edit().putString("driver_" + (idx + 1), clean).apply();
+    }
+
+    /** SRC_BT o SRC_LOCAL para cada conductor. */
+    String driverSource(int idx) {
+        String def = (idx == 1) ? SRC_LOCAL : SRC_BT;
+        String v = p.getString("driver_src_" + idx, def);
+        return SRC_LOCAL.equals(v) ? SRC_LOCAL : SRC_BT;
+    }
+
+    void setDriverSource(int idx, String src) {
+        p.edit().putString("driver_src_" + idx, SRC_LOCAL.equals(src) ? SRC_LOCAL : SRC_BT).apply();
+    }
+
+    int driverIndexForName(String name) {
+        if (name == null || name.trim().isEmpty()) return -1;
+        String q = name.trim();
+        int n = driverCount();
+        for (int i = 0; i < n; i++) {
+            if (driverName(i).equalsIgnoreCase(q)) return i;
+        }
+        if (DRIVER_GREGORY.equalsIgnoreCase(q)) return 0;
+        if (DRIVER_SILVIA.equalsIgnoreCase(q) && n > 1) return 1;
+        return -1;
+    }
+
+    int activeDriverIndex() {
+        int idx = driverIndexForName(driver());
+        return idx >= 0 ? idx : 0;
     }
 
     String driver1() {
