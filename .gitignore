@@ -4,9 +4,12 @@ build/
 *.dex
 *.idsig
 
-# Dependencias descargadas localmente (osmdroid)
+# Dependencias descargadas automaticamente por build.sh
 libs/*.aar
 libs/osmdroid-classes-*.jar
+libs/sherpa-onnx-classes-*.jar
+libs/kotlin-stdlib-*.jar
+libs/commons-compress-*.jar
 
 # Llaves de firma privadas (no subir nunca)
 keys/

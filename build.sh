@@ -84,12 +84,12 @@ fi
 
 echo "SDK $SDK | $PLATFORM | build-tools $BUILD_TOOLS | JDK $JAVA_MAJOR | Keystore $KEYSTORE ($KEY_ALIAS)"
 
-# ---------- osmdroid (minimapa offline): se descarga una vez a libs/ ----------
+# ---------- osmdroid (minimapa offline) ----------
 OSM_VERSION=6.1.18
 OSM_AAR=libs/osmdroid-android-$OSM_VERSION.aar
 OSM_JAR=libs/osmdroid-classes-$OSM_VERSION.jar
 if [ ! -f "$OSM_JAR" ]; then
-    command -v curl >/dev/null 2>&1 || die "Se requiere curl para descargar osmdroid (o coloca $OSM_JAR manualmente)."
+    command -v curl >/dev/null 2>&1 || die "Se requiere curl para descargar osmdroid."
     echo "Descargando osmdroid $OSM_VERSION"
     mkdir -p libs/_osm
     curl -fL -o "$OSM_AAR" \
@@ -99,6 +99,48 @@ if [ ! -f "$OSM_JAR" ]; then
         || die "No se pudo extraer classes.jar del AAR de osmdroid."
     mv libs/_osm/classes.jar "$OSM_JAR"
     rm -rf libs/_osm
+fi
+
+# ---------- Sherpa-ONNX + Piper VITS (TTS neural offline) ----------
+SHERPA_VERSION=2.0.3
+SHERPA_AAR=libs/sherpa-onnx-$SHERPA_VERSION.aar
+SHERPA_JAR=libs/sherpa-onnx-classes-$SHERPA_VERSION.jar
+if [ ! -f "$SHERPA_AAR" ]; then
+    command -v curl >/dev/null 2>&1 || die "Se requiere curl para descargar sherpa-onnx."
+    echo "Descargando sherpa-onnx $SHERPA_VERSION"
+    mkdir -p libs
+    curl -fL -o "$SHERPA_AAR" \
+        "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$SHERPA_VERSION/sherpa-onnx-$SHERPA_VERSION.aar" \
+        || die "No se pudo descargar sherpa-onnx."
+fi
+if [ ! -f "$SHERPA_JAR" ]; then
+    mkdir -p libs/_sherpa
+    (cd libs/_sherpa && "$JDK/jar$EXE" xf "../sherpa-onnx-$SHERPA_VERSION.aar" classes.jar) \
+        || die "No se pudo extraer classes.jar de sherpa-onnx."
+    mv libs/_sherpa/classes.jar "$SHERPA_JAR"
+    rm -rf libs/_sherpa
+fi
+
+# kotlin-stdlib requerido por OfflineTts.class
+KOTLIN_VERSION=1.9.24
+KOTLIN_JAR=libs/kotlin-stdlib-$KOTLIN_VERSION.jar
+if [ ! -f "$KOTLIN_JAR" ]; then
+    command -v curl >/dev/null 2>&1 || die "Se requiere curl para descargar kotlin-stdlib."
+    echo "Descargando kotlin-stdlib $KOTLIN_VERSION"
+    curl -fL -o "$KOTLIN_JAR" \
+        "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/$KOTLIN_VERSION/kotlin-stdlib-$KOTLIN_VERSION.jar" \
+        || die "No se pudo descargar kotlin-stdlib."
+fi
+
+# commons-compress para descomprimir voces .tar.bz2 offline en Ajustes
+COMPRESS_VERSION=1.21
+COMPRESS_JAR=libs/commons-compress-$COMPRESS_VERSION.jar
+if [ ! -f "$COMPRESS_JAR" ]; then
+    command -v curl >/dev/null 2>&1 || die "Se requiere curl para descargar commons-compress."
+    echo "Descargando commons-compress $COMPRESS_VERSION"
+    curl -fL -o "$COMPRESS_JAR" \
+        "https://repo1.maven.org/maven2/org/apache/commons/commons-compress/$COMPRESS_VERSION/commons-compress-$COMPRESS_VERSION.jar" \
+        || die "No se pudo descargar commons-compress."
 fi
 
 # Classpath de javac y librerias para d8
@@ -120,7 +162,7 @@ for j in libs/*.jar; do
 done
 
 # ---------- Compilacion ----------
-rm -rf build && mkdir -p build/gen build/classes build/dex
+rm -rf build && mkdir -p build/gen build/classes build/dex build/native/lib
 
 # Prepara assets/ reescribiendo "jar:" -> "assets:" en los temas de Mapsforge
 ASSET_ARGS=""
@@ -148,16 +190,34 @@ fi
 "$BT/d8$BAT" --min-api $MIN_SDK --lib "$JAR" --output build/dex $(find build/classes -name '*.class') $D8_LIBS
 
 (cd build/dex && "$JDK/jar$EXE" uf ../unsigned.apk classes.dex)
+
+# Extrae librerias nativas (.so) de armeabi-v7a y arm64-v8a desde sherpa-onnx AAR y las empaqueta en lib/
 python -c 'import zipfile, os
+aar = zipfile.ZipFile("'"$SHERPA_AAR"'", "r")
+for name in aar.namelist():
+    if name.startswith("jni/armeabi-v7a/") or name.startswith("jni/arm64-v8a/"):
+        if name.endswith(".so"):
+            target = os.path.join("build/native/lib", name[len("jni/"):])
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            with open(target, "wb") as f:
+                f.write(aar.read(name))
+aar.close()
+
 src, tmp = "build/unsigned.apk", "build/unsigned_fixed.apk"
 with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
     for item in zin.infolist():
         data = zin.read(item.filename)
         item.filename = item.filename.replace("\\", "/")
         zout.writestr(item, data, compress_type=item.compress_type)
+    for root, dirs, files in os.walk("build/native/lib"):
+        for f in sorted(files):
+            full = os.path.join(root, f)
+            arc = "lib/" + os.path.relpath(full, "build/native/lib").replace("\\", "/")
+            zout.write(full, arc, compress_type=zipfile.ZIP_STORED)
 os.replace(tmp, src)
 '
-"$BT/zipalign$EXE" -f 4 build/unsigned.apk build/aligned.apk
+
+"$BT/zipalign$EXE" -p -f 4 build/unsigned.apk build/aligned.apk
 "$BT/apksigner$BAT" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" \
     --out "build/$APK_NAME" build/aligned.apk
 
