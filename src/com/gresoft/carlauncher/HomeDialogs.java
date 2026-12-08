@@ -88,16 +88,19 @@ final class HomeDialogs {
     // ---------- Combustible ----------
 
     static void showFuel(final WebHomeActivity a) {
-        final SakuraDialog sd = new SakuraDialog(a, "Combustible", 0.66f);
+        final SakuraDialog sd = new SakuraDialog(a, "Combustible · " + a.prefs.vehicleName(), 0.66f);
+        final float tankCap = a.prefs.tankCapacity();
+        final float kml = a.prefs.kmPerLiter();
         // 0 = recargar en dolares, 1 = recargar en galones, 2 = fijar nivel real en litros (sin registrar gasto)
         final int[] mode = {0};
         final Runnable[] update = new Runnable[1];
         final TextView[] preview = new TextView[1];
 
         float curL = a.liters();
-        int curPct = Math.round(curL / LauncherPrefs.TANK_L * 100f);
-        TextView currentLine = sd.label("Tanque actual: " + one(curL) + " L  ("
-                + one(curL / LauncherPrefs.LITERS_PER_GALLON) + " gal · " + curPct + "%)");
+        int curPct = Math.round(curL / tankCap * 100f);
+        int rangeKm = Math.round(curL * kml);
+        TextView currentLine = sd.label("Tanque actual: " + one(curL) + " / " + Math.round(tankCap) + " L  ("
+                + curPct + "% · Autonomía ~" + rangeKm + " km)");
         currentLine.setTextColor(0xFF9FE8FF);
 
         sd.label("Acción");
@@ -131,11 +134,10 @@ final class HomeDialogs {
         update[0] = () -> {
             float q = num(amount);
             if (mode[0] == 2) {
-                float target = Math.max(0f, Math.min(LauncherPrefs.TANK_L, q));
-                int pct = Math.round(target / LauncherPrefs.TANK_L * 100f);
-                String s = "Nivel real: " + one(target) + " L  ("
-                        + one(target / LauncherPrefs.LITERS_PER_GALLON) + " gal · " + pct + "%)";
-                if (q > LauncherPrefs.TANK_L) s += "  [tope " + (int) LauncherPrefs.TANK_L + " L]";
+                float target = Math.max(0f, Math.min(tankCap, q));
+                int pct = Math.round(target / tankCap * 100f);
+                String s = "Nivel real: " + one(target) + " L (" + pct + "% · ~" + Math.round(target * kml) + " km)";
+                if (q > tankCap) s += "  [tope " + Math.round(tankCap) + " L]";
                 preview[0].setText(s);
                 return;
             }
@@ -147,9 +149,9 @@ final class HomeDialogs {
                 preview[0].setText(mode[0] == 0 && pr <= 0 ? "Ingresa el precio por galón" : "Elige o escribe una cantidad");
                 return;
             }
-            float total = a.liters() + liters;
-            String s = "≈ " + one(liters) + " L  →  quedarán " + one(Math.min(total, LauncherPrefs.TANK_L)) + " L";
-            if (total > LauncherPrefs.TANK_L) s += "  (tanque lleno, tope " + (int) LauncherPrefs.TANK_L + " L)";
+            float total = Math.min(a.liters() + liters, tankCap);
+            String s = "≈ +" + one(liters) + " L  →  " + one(total) + " L (~" + Math.round(total * kml) + " km)";
+            if (a.liters() + liters > tankCap) s += "  (tanque lleno: " + Math.round(tankCap) + " L)";
             preview[0].setText(s);
         };
         amount.addTextChangedListener(new Watcher(update[0]));
@@ -158,12 +160,16 @@ final class HomeDialogs {
         final Runnable[] buildQuick = new Runnable[1];
         buildQuick[0] = () -> {
             quickRow.removeAllViews();
+            int q1 = Math.round(tankCap * 0.25f);
+            int q2 = Math.round(tankCap * 0.50f);
+            int q3 = Math.round(tankCap * 0.75f);
+            int q4 = Math.round(tankCap);
             String[] names = mode[0] == 0 ? new String[]{"$5", "$10", "$20"}
                     : mode[0] == 1 ? new String[]{"1 Gal", "3 Gal", "5 Gal"}
-                    : new String[]{"10 L (¼)", "20 L (½)", "30 L (¾)"};
+                    : new String[]{q1 + " L (¼)", q2 + " L (½)", q3 + " L (¾)"};
             final String[] values = mode[0] == 0 ? new String[]{"5", "10", "20"}
                     : mode[0] == 1 ? new String[]{"1", "3", "5"}
-                    : new String[]{"10", "20", "30"};
+                    : new String[]{String.valueOf(q1), String.valueOf(q2), String.valueOf(q3)};
             int btnColor = mode[0] == 2 ? BLUE : AMBER;
             for (int i = 0; i < 3; i++) {
                 final String v = values[i];
@@ -173,10 +179,10 @@ final class HomeDialogs {
                 });
                 sd.add(quickRow, b);
             }
-            String fourthLabel = mode[0] == 2 ? "40 L" : "Otro";
+            String fourthLabel = mode[0] == 2 ? (q4 + " L") : "Otro";
             Button fourth = sd.button(fourthLabel, AMBER, v1 -> {
                 if (mode[0] == 2) {
-                    amount.setText("40");
+                    amount.setText(String.valueOf(q4));
                     amount.setSelection(amount.getText().length());
                 } else {
                     amount.setText("");
@@ -196,7 +202,7 @@ final class HomeDialogs {
             boolean isManual = mode[0] == 2;
             amountLabel.setText(mode[0] == 0 ? "Cantidad a cargar (USD)"
                     : mode[0] == 1 ? "Cantidad a cargar (Galones)"
-                    : "Cantidad actual en el depósito (0 - 40 L)");
+                    : "Cantidad actual en el depósito (0 - " + Math.round(tankCap) + " L)");
             priceLabel.setVisibility(isManual ? View.GONE : View.VISIBLE);
             price.setVisibility(isManual ? View.GONE : View.VISIBLE);
             if (isManual) {
@@ -327,31 +333,40 @@ final class HomeDialogs {
         }
     }
 
-    /** Las 7 variantes del auto con vista previa real y rango de fechas automaticas. */
+    /** Las 7 variantes del auto con vista previa real, foto propia y rango de fechas automaticas. */
     static void showCarPicker(final WebHomeActivity a) {
-        final SakuraDialog sd = new SakuraDialog(a, "Variante del auto", 0.78f);
+        final SakuraDialog sd = new SakuraDialog(a, "Diseño del vehículo", 0.78f);
         final String today = LauncherPrefs.variantForDate(java.util.Calendar.getInstance());
-        sd.label("Actual: " + variantLabel(a.prefs.effectiveCarVariant())
-                + (a.prefs.carAuto() ? "  ·  Automático (hoy: " + variantLabel(today) + ")" : "  ·  Fijado manualmente"));
+        final boolean usingCustom = a.prefs.useCustomCarPhoto() && LauncherPrefs.customCarPhotoFile(a).isFile();
+        sd.label("Actual: " + (usingCustom ? "Foto personalizada"
+                : variantLabel(a.prefs.effectiveCarVariant())
+                + (a.prefs.carAuto() ? "  ·  Automático (hoy: " + variantLabel(today) + ")" : "  ·  Fijado manualmente")));
 
-        final Button auto = sd.fullButton("Automático por fecha  (hoy: " + variantLabel(today) + ")", GREEN, null);
-        final String[] names = LauncherPrefs.CAR_VARIANTS;
-        final List<LinearLayout> cards = new ArrayList<>();
-        final boolean isAuto = a.prefs.carAuto();
-        sd.select(auto, isAuto, GREEN);
-
-        auto.setOnClickListener(x -> {
+        LinearLayout topRow = sd.row();
+        final Button auto = sd.button("Automático por fecha (" + variantLabel(today) + ")", GREEN, x -> {
+            a.prefs.setUseCustomCarPhoto(false);
             a.prefs.setCarAuto(true);
             a.refreshCar();
             sd.dismiss();
         });
+        final Button pickOwn = sd.button("Cargar foto propia (PNG/JPG)", BLUE, x -> {
+            sd.dismiss();
+            a.pickCustomCarPhoto(null);
+        });
+        sd.select(auto, !usingCustom && a.prefs.carAuto(), GREEN);
+        sd.select(pickOwn, usingCustom, BLUE);
+        sd.add(topRow, auto);
+        sd.add(topRow, pickOwn);
 
-        sd.label("Elige un diseño manual (se muestran sus fechas automáticas):");
+        final String[] names = LauncherPrefs.CAR_VARIANTS;
+        final boolean isAuto = a.prefs.carAuto();
+
+        sd.label("Elige un diseño predefinido (se muestran sus fechas automáticas):");
         LinearLayout row = null;
         for (int i = 0; i < names.length; i++) {
             if (i % 2 == 0) row = sd.row();
             final String v = names[i];
-            boolean selected = !isAuto && v.equals(a.prefs.carVariant());
+            boolean selected = !usingCustom && !isAuto && v.equals(a.prefs.carVariant());
             boolean isToday = v.equals(today);
 
             LinearLayout card = new LinearLayout(a);
@@ -394,12 +409,12 @@ final class HomeDialogs {
 
             card.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
             card.setOnClickListener(x -> {
+                a.prefs.setUseCustomCarPhoto(false);
                 a.prefs.setCarAuto(false);
                 a.prefs.setCarVariant(v);
                 a.refreshCar();
                 sd.dismiss();
             });
-            cards.add(card);
             sd.add(row, card);
         }
         if (names.length % 2 == 1 && row != null) {
@@ -505,7 +520,82 @@ final class HomeDialogs {
         sd.show();
     }
 
+    static void showShortcutPicker(final WebHomeActivity a, final String slot, String slotLabel,
+                                   final Runnable afterChange) {
+        final SakuraDialog sd = new SakuraDialog(a, "Asignar app · " + slotLabel, 0.78f);
+        String current = a.prefs.shortcutTarget(slot);
+        String curPkg = current.contains("/") ? current.substring(0, current.indexOf('/')) : current;
+        sd.label("Selecciona cualquier aplicación instalada para este acceso directo:");
+
+        final PackageManager pm = a.getPackageManager();
+        Intent main = new Intent(Intent.ACTION_MAIN, null).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = pm.queryIntentActivities(main, 0);
+        Collections.sort(apps, (x, y) ->
+                String.valueOf(x.loadLabel(pm)).compareToIgnoreCase(String.valueOf(y.loadLabel(pm))));
+
+        LinearLayout row = null;
+        int count = 0;
+        String self = a.getPackageName();
+        for (final ResolveInfo ri : apps) {
+            final String pkg = ri.activityInfo.packageName;
+            if (self.equals(pkg)) continue;
+            if (count % 2 == 0) row = sd.row();
+
+            final String label = String.valueOf(ri.loadLabel(pm));
+            final boolean isSel = pkg.equals(curPkg);
+
+            LinearLayout card = new LinearLayout(a);
+            card.setOrientation(LinearLayout.HORIZONTAL);
+            card.setGravity(Gravity.CENTER_VERTICAL);
+            card.setPadding(sd.px(10), sd.px(8), sd.px(10), sd.px(8));
+            card.setClickable(true);
+            card.setBackground(SakuraDialog.pill(
+                    isSel ? 0xCC06D6A0 : 0x1EFFFFFF,
+                    isSel ? Color.WHITE : BLUE,
+                    sd.px(12), sd.px(isSel ? 2f : 1f)));
+
+            ImageView iv = new ImageView(a);
+            try {
+                iv.setImageDrawable(ri.loadIcon(pm));
+            } catch (Exception ignored) { }
+            iv.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            LinearLayout.LayoutParams lpIv = new LinearLayout.LayoutParams(sd.px(36), sd.px(36));
+            lpIv.setMargins(0, 0, sd.px(10), 0);
+            card.addView(iv, lpIv);
+
+            TextView tv = new TextView(a);
+            tv.setText(label);
+            tv.setTextColor(isSel ? 0xFF04261B : Color.WHITE);
+            tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+            tv.setTypeface(Typeface.DEFAULT_BOLD);
+            tv.setMaxLines(1);
+            tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            card.setOnClickListener(v -> {
+                a.prefs.setShortcutTarget(slot, pkg);
+                if (LauncherPrefs.SHORTCUT_NAV.equals(slot)) {
+                    a.prefs.setNavApp(LauncherPrefs.PKG_MAPS.equals(pkg) ? LauncherPrefs.NAV_MAPS : LauncherPrefs.NAV_WAZE);
+                    a.updateNavBadge();
+                }
+                android.widget.Toast.makeText(a, slotLabel + " → " + label, android.widget.Toast.LENGTH_SHORT).show();
+                sd.dismiss();
+                if (afterChange != null) afterChange.run();
+            });
+            sd.add(row, card);
+            count++;
+        }
+        if (count % 2 == 1 && row != null) sd.add(row, new View(a));
+        sd.fullButton("Cerrar", RED, v -> sd.dismiss());
+        sd.show();
+    }
+
     static SakuraDialog showDriverPrompt(final WebHomeActivity a) {
+        if (LauncherPrefs.getDriverCount(a) <= 1) {
+            LauncherPrefs.setActiveDriver(a, 0);
+            a.onDriverChosen(0);
+            return null;
+        }
         final SakuraDialog sd = new SakuraDialog(a, "¿Quién conduce hoy?", 0.60f);
         sd.label("Elige el conductor para iniciar el saludo y su música:");
         int count = a.prefs.driverCount();

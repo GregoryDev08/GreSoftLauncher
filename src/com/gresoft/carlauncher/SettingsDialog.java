@@ -4,11 +4,14 @@ import android.animation.ObjectAnimator;
 import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
 import android.provider.Settings;
 import android.text.InputType;
 import android.util.DisplayMetrics;
@@ -22,6 +25,7 @@ import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -29,6 +33,7 @@ import android.widget.Toast;
 import java.net.URLEncoder;
 import java.text.SimpleDateFormat;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 /**
@@ -120,14 +125,14 @@ final class SettingsDialog {
             "Apariencia",
             "Conducción",
             "Vehículo",
-            "Multimedia y Red",
+            "Accesos y Red",
             "Sistema y OTA"
         };
         String[] descs = {
-            "Tema y diseño visual",
-            "SCV, conductores y GPS",
-            "Odómetro, tanque y reportes",
-            "Notificaciones, Wi-Fi y sistema",
+            "Tema, voz y diseño visual",
+            "SCV, conductores, voz y GPS",
+            "Auto, tanque y reportes",
+            "Botones, permisos y sistema",
             "Licencia, nube y GreSoft"
         };
 
@@ -271,6 +276,7 @@ final class SettingsDialog {
         // Tarjeta visual de diseño del vehículo con miniatura en vivo
         String curVar = a.prefs.effectiveCarVariant();
         boolean extPack = RemoteManager.hasExternalPack();
+        boolean customPhoto = a.prefs.useCustomCarPhoto() && LauncherPrefs.customCarPhotoFile(a).isFile();
         LinearLayout c2 = card("Diseño del vehículo", null);
 
         LinearLayout carBanner = new LinearLayout(a);
@@ -280,7 +286,7 @@ final class SettingsDialog {
         carBanner.setBackground(SakuraDialog.pill(0x28000000, 0x38FFFFFF, px(14), px(1)));
 
         ImageView carThumb = new ImageView(a);
-        Bitmap preview = a.loadCarPreviewBitmap(curVar, true);
+        Bitmap preview = a.loadCarPreviewBitmap(customPhoto ? "custom" : curVar, true);
         if (preview != null) carThumb.setImageBitmap(preview);
         carThumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
         LinearLayout.LayoutParams lpThumb = new LinearLayout.LayoutParams(px(140), px(76));
@@ -289,13 +295,16 @@ final class SettingsDialog {
 
         LinearLayout carMeta = new LinearLayout(a);
         carMeta.setOrientation(LinearLayout.VERTICAL);
-        TextView carTitle = txt(extPack ? "Pack Externo v" + a.prefs.packVersion()
-                : HomeDialogs.variantLabel(curVar), 17, true, Color.WHITE);
-        TextView carSub = txt(extPack
+        TextView carTitle = txt(customPhoto ? (a.prefs.vehicleName() + " · Foto propia")
+                : (extPack ? "Pack Externo v" + a.prefs.packVersion()
+                : HomeDialogs.variantLabel(curVar)), 17, true, Color.WHITE);
+        TextView carSub = txt(customPhoto
+                ? "Imagen personalizada guardada internamente"
+                : (extPack
                 ? "Cargado desde almacenamiento local"
                 : (a.prefs.carAuto()
                         ? "Automático · " + HomeDialogs.variantDates(curVar)
-                        : "Manual · " + HomeDialogs.variantDates(curVar)),
+                        : "Manual · " + HomeDialogs.variantDates(curVar))),
                 12.5f, false, MUTED);
         carSub.setPadding(0, px(2), 0, 0);
         carMeta.addView(carTitle);
@@ -312,20 +321,56 @@ final class SettingsDialog {
             dialog.dismiss();
             HomeDialogs.showCarPicker(a);
         }));
-        addWeighted(r2, pillBtn("Importar pack (.zip)", GREEN, v -> {
+        addWeighted(r2, pillBtn("Cargar foto propia", BLUE, v ->
+                a.pickCustomCarPhoto(() -> { a.refreshCar(); selectTab(0); })));
+        addWeighted(r2, pillBtn("Importar pack", GREEN, v -> {
             dialog.dismiss();
             HomeDialogs.showZipImporter(a);
         }));
 
-        if (extPack) {
+        if (extPack || customPhoto) {
             Button restore = fullBtn(c2, "Restaurar diseño original", RED, v -> {
-                RemoteManager.clearExternalPack(a.prefs);
+                a.prefs.setUseCustomCarPhoto(false);
+                if (extPack) RemoteManager.clearExternalPack(a.prefs);
                 a.reloadPackAndTheme();
                 Toast.makeText(a, "Diseño original restaurado", Toast.LENGTH_SHORT).show();
                 selectTab(0);
             });
             restore.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
         }
+
+        // Tarjeta modular de Estilo de Interfaz / Tema
+        LinearLayout c3 = card("Estilo de Interfaz / Tema",
+                "Arquitectura modular de estilos y paletas visuales.");
+        final ThemeConfig.StyleInfo[] styles = ThemeConfig.AVAILABLE_STYLES;
+        final Button[] styleBtns = new Button[styles.length];
+        final TextView styleDesc = txt("", 12.5f, false, MUTED);
+        styleDesc.setPadding(0, px(4), 0, 0);
+        LinearLayout r3 = null;
+        for (int i = 0; i < styles.length; i++) {
+            if (i % 2 == 0) r3 = row(c3);
+            Button sb = pillBtn(styles[i].name, PINK, null);
+            styleBtns[i] = sb;
+            addWeighted(r3, sb);
+        }
+        c3.addView(styleDesc);
+        final Runnable paintStyle = () -> {
+            String curStyle = a.prefs.themeStyle();
+            ThemeConfig.StyleInfo active = ThemeConfig.findStyle(curStyle);
+            for (int i = 0; i < styles.length; i++) {
+                setBtnSelected(styleBtns[i], styles[i].id.equals(active.id), PINK);
+            }
+            styleDesc.setText(active.description);
+        };
+        for (int i = 0; i < styles.length; i++) {
+            final ThemeConfig.StyleInfo st = styles[i];
+            styleBtns[i].setOnClickListener(v -> {
+                a.prefs.setThemeStyle(st.id);
+                a.reloadPackAndTheme();
+                paintStyle.run();
+            });
+        }
+        paintStyle.run();
     }
 
     private LinearLayout themeTile(int iconRes, String title, String sub, int color) {
@@ -549,6 +594,187 @@ final class SettingsDialog {
         nWaze.setOnClickListener(v -> { a.prefs.setNavApp(LauncherPrefs.NAV_WAZE); paintNav.run(); a.updateNavBadge(); });
         nMaps.setOnClickListener(v -> { a.prefs.setNavApp(LauncherPrefs.NAV_MAPS); paintNav.run(); a.updateNavBadge(); });
         paintNav.run();
+
+        // 5. Voz del Asistente (Sherpa-ONNX 100% Offline)
+        addVoiceSection();
+    }
+
+    private void addVoiceSection() {
+        LinearLayout cv = card("Voz del Asistente (Offline Neural)",
+                "Motor 100% sin internet con voces integradas y catálogo descargable.");
+        final List<VoiceManager.VoiceInfo> installed = VoiceManager.installedVoices(a);
+        final Button[] vBtns = new Button[installed.size()];
+        LinearLayout vRow = null;
+        for (int i = 0; i < installed.size(); i++) {
+            if (i % 2 == 0) vRow = row(cv);
+            VoiceManager.VoiceInfo vi = installed.get(i);
+            Button vb = pillBtn(vi.title, PINK, null);
+            vBtns[i] = vb;
+            addWeighted(vRow, vb);
+        }
+        if (installed.size() % 2 == 1 && installed.size() > 1 && vRow != null) {
+            addWeighted(vRow, new View(a));
+        }
+
+        final Runnable paintVoices = () -> {
+            String curId = a.prefs.selectedVoiceId();
+            for (int i = 0; i < installed.size(); i++) {
+                setBtnSelected(vBtns[i], installed.get(i).id.equals(curId), PINK);
+            }
+        };
+        for (int i = 0; i < installed.size(); i++) {
+            final VoiceManager.VoiceInfo vi = installed.get(i);
+            vBtns[i].setOnClickListener(v -> {
+                a.prefs.setSelectedVoiceId(vi.id);
+                VoiceAnnouncer.resetCache();
+                paintVoices.run();
+            });
+        }
+        paintVoices.run();
+
+        final TextView spdVal = txt("", 15.5f, true, Color.WHITE);
+        final Runnable paintSpd = () ->
+                spdVal.setText(String.format(Locale.US, "%.2fx", a.prefs.voiceSpeed()));
+        LinearLayout spdRow = row(cv);
+        addWeighted(spdRow, stepperBox("Velocidad de habla (0.85x – 1.25x)", spdVal, BLUE,
+                () -> {
+                    a.prefs.setVoiceSpeed(a.prefs.voiceSpeed() - 0.05f);
+                    VoiceAnnouncer.resetCache();
+                    paintSpd.run();
+                },
+                () -> {
+                    a.prefs.setVoiceSpeed(a.prefs.voiceSpeed() + 0.05f);
+                    VoiceAnnouncer.resetCache();
+                    paintSpd.run();
+                }));
+        paintSpd.run();
+
+        LinearLayout actRow = row(cv);
+        final Button btnTest = pillBtn("Probar voz", GREEN, null);
+        btnTest.setOnClickListener(v -> {
+            btnTest.setEnabled(false);
+            btnTest.setText("Generando...");
+            new VoiceAnnouncer(a).speakTest(a.prefs.selectedVoiceId(), a.prefs.voiceSpeed(),
+                    () -> a.runOnUiThread(() -> {
+                        btnTest.setEnabled(true);
+                        btnTest.setText("Probar voz");
+                    }));
+        });
+        addWeighted(actRow, btnTest);
+        addWeighted(actRow, pillBtn("Descargar más voces offline", AMBER, v -> showVoiceCatalogDialog()));
+    }
+
+    private void showVoiceCatalogDialog() {
+        final SakuraDialog sd = new SakuraDialog(a, "Voces offline (k2-fsa / Piper)", 0.72f);
+        sd.label("Descarga paquetes neuronales gratuitos o elimina voces adicionales:");
+
+        for (final VoiceManager.VoiceInfo vi : VoiceManager.CATALOG) {
+            final boolean isInst = VoiceManager.isInstalled(a, vi.id);
+            final boolean isActive = vi.id.equals(a.prefs.selectedVoiceId());
+
+            LinearLayout box = new LinearLayout(a);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(px(12), px(10), px(12), px(10));
+            box.setBackground(SakuraDialog.pill(
+                    isActive ? 0x33F72585 : 0x1EFFFFFF,
+                    isActive ? PINK : 0x33FFFFFF,
+                    px(12), px(1.5f)));
+            LinearLayout.LayoutParams lpB = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lpB.setMargins(0, 0, 0, px(8));
+            sd.content.addView(box, lpB);
+
+            LinearLayout top = new LinearLayout(a);
+            top.setOrientation(LinearLayout.HORIZONTAL);
+            top.setGravity(Gravity.CENTER_VERTICAL);
+
+            LinearLayout meta = new LinearLayout(a);
+            meta.setOrientation(LinearLayout.VERTICAL);
+            meta.addView(txt(vi.title, 15.5f, true, Color.WHITE));
+            String tag = vi.bundled ? "Integrada en APK" : ("~" + vi.sizeMb + " MB · " + (isInst ? "Instalada" : "Disponible"));
+            meta.addView(txt(vi.subtitle + " · " + tag, 12, false, MUTED));
+            top.addView(meta, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+            box.addView(top);
+
+            final TextView dlStatus = txt("", 12, true, BLUE);
+            dlStatus.setVisibility(View.GONE);
+            dlStatus.setPadding(0, px(4), 0, px(2));
+            box.addView(dlStatus);
+
+            final ProgressBar dlProg = new ProgressBar(a, null, android.R.attr.progressBarStyleHorizontal);
+            dlProg.setMax(100);
+            dlProg.setVisibility(View.GONE);
+            box.addView(dlProg, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, px(8)));
+
+            LinearLayout btns = sd.row();
+            if (isInst) {
+                Button useBtn = sd.button(isActive ? "Voz activa" : "Usar esta voz", isActive ? PINK : GREEN, v -> {
+                    a.prefs.setSelectedVoiceId(vi.id);
+                    VoiceAnnouncer.resetCache();
+                    sd.dismiss();
+                    selectTab(1);
+                });
+                sd.add(btns, useBtn);
+
+                if (!vi.bundled) {
+                    sd.add(btns, sd.button("Eliminar", RED, v -> {
+                        if (VoiceManager.deleteVoice(a, vi.id)) {
+                            if (vi.id.equals(a.prefs.selectedVoiceId())) {
+                                a.prefs.setSelectedVoiceId(LauncherPrefs.DEFAULT_VOICE_ID);
+                            }
+                            VoiceAnnouncer.resetCache();
+                            Toast.makeText(a, "Voz eliminada", Toast.LENGTH_SHORT).show();
+                            sd.dismiss();
+                            showVoiceCatalogDialog();
+                            selectTab(1);
+                        }
+                    }));
+                }
+            } else {
+                final Button dlBtn = sd.button("Descargar offline (" + vi.sizeMb + " MB)", BLUE, null);
+                dlBtn.setOnClickListener(v -> {
+                    dlBtn.setEnabled(false);
+                    dlBtn.setText("Descargando...");
+                    dlStatus.setVisibility(View.VISIBLE);
+                    dlProg.setVisibility(View.VISIBLE);
+                    dlProg.setProgress(0);
+                    dlStatus.setText("Conectando con GitHub...");
+                    VoiceManager.downloadVoice(a, vi, new VoiceManager.DownloadListener() {
+                        @Override
+                        public void onProgress(final int percent, final String status) {
+                            a.runOnUiThread(() -> {
+                                dlProg.setIndeterminate(percent < 0);
+                                if (percent >= 0) dlProg.setProgress(percent);
+                                dlStatus.setText(status);
+                            });
+                        }
+
+                        @Override
+                        public void onFinished(final boolean ok, final String message) {
+                            a.runOnUiThread(() -> {
+                                Toast.makeText(a, message, Toast.LENGTH_LONG).show();
+                                if (ok) {
+                                    sd.dismiss();
+                                    showVoiceCatalogDialog();
+                                    selectTab(1);
+                                } else {
+                                    dlBtn.setEnabled(true);
+                                    dlBtn.setText("Reintentar descarga");
+                                    dlStatus.setText(message);
+                                }
+                            });
+                        }
+                    });
+                });
+                sd.add(btns, dlBtn);
+            }
+            box.addView(btns);
+        }
+
+        LinearLayout foot = sd.row();
+        sd.add(foot, sd.button("Cerrar", PINK, v -> sd.dismiss()));
+        sd.show();
     }
 
     private LinearLayout stepperBox(String label, TextView valueView, int accent,
@@ -672,7 +898,9 @@ final class SettingsDialog {
                 if (!nm.isEmpty()) a.prefs.setDriverName(i, nm);
                 a.prefs.setDriverSource(i, sources[i]);
             }
-            if (a.prefs.driverIndexForName(a.prefs.driver()) < 0) {
+            if (count[0] <= 1) {
+                LauncherPrefs.setActiveDriver(a, 0);
+            } else if (a.prefs.driverIndexForName(a.prefs.driver()) < 0) {
                 a.prefs.setDriver(a.prefs.driverName(0));
             }
             sd.dismiss();
@@ -694,6 +922,35 @@ final class SettingsDialog {
     // ---------- Pestaña 3: Mantenimiento y Vehiculo (visual) ----------
 
     private void buildVehicleTab() {
+        // 1. Perfil universal del vehículo (marca/modelo e imagen)
+        boolean customPhoto = a.prefs.useCustomCarPhoto() && LauncherPrefs.customCarPhotoFile(a).isFile();
+        LinearLayout cp = card("Perfil del vehículo",
+                "Adapta el nombre, foto y parámetros reales a cualquier automóvil.");
+        LinearLayout vRow = new LinearLayout(a);
+        vRow.setOrientation(LinearLayout.HORIZONTAL);
+        vRow.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView thumb = new ImageView(a);
+        Bitmap bmp = a.loadCarPreviewBitmap(customPhoto ? "custom" : a.prefs.effectiveCarVariant(), true);
+        if (bmp != null) thumb.setImageBitmap(bmp);
+        thumb.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        LinearLayout.LayoutParams lpT = new LinearLayout.LayoutParams(px(96), px(54));
+        lpT.setMargins(0, 0, px(12), 0);
+        vRow.addView(thumb, lpT);
+
+        LinearLayout nameCol = new LinearLayout(a);
+        nameCol.setOrientation(LinearLayout.VERTICAL);
+        nameCol.addView(txt(a.prefs.vehicleName(), 19, true, Color.WHITE));
+        nameCol.addView(txt(customPhoto ? "Foto personalizada activa"
+                : HomeDialogs.variantLabel(a.prefs.effectiveCarVariant()), 12.5f, false, MUTED));
+        vRow.addView(nameCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        cp.addView(vRow);
+
+        LinearLayout vActs = row(cp);
+        addWeighted(vActs, pillBtn("Editar marca / modelo", PINK, v -> showVehicleNameDialog()));
+        addWeighted(vActs, pillBtn("Cargar foto propia", BLUE, v ->
+                a.pickCustomCarPhoto(() -> { a.refreshCar(); selectTab(2); })));
+
+        // 2. Odómetro y aceite
         int curKm = Odometer.currentKm(a);
         int interval = Math.max(500, Odometer.intervalKm(a));
         int lastOil = Odometer.lastChangeKm(a);
@@ -720,25 +977,58 @@ final class SettingsDialog {
             HomeDialogs.showOdometer(a);
         });
 
-        float liters = a.prefs.liters();
-        float cap = Math.max(1f, a.prefs.tankCapacity());
-        float fuelPct = Math.max(0f, Math.min(1f, liters / cap));
-        int fuelColor = fuelPct < 0.20f ? RED : (fuelPct < 0.40f ? AMBER : BLUE);
-
-        LinearLayout c2 = card("Combustible", null);
+        // 3. Parámetros reales de combustible y autonomía
+        final LinearLayout c2 = card("Tanque, consumo y autonomía", null);
+        final TextView fuelMain = txt("", 21, true, Color.WHITE);
+        final TextView rangePill = txt("", 13, true, Color.WHITE);
         LinearLayout fuelRow = new LinearLayout(a);
         fuelRow.setOrientation(LinearLayout.HORIZONTAL);
         fuelRow.setGravity(Gravity.CENTER_VERTICAL);
-        fuelRow.addView(txt(String.format(Locale.US, "%.1f L / %.0f L", liters, cap), 22, true, Color.WHITE),
-                new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        TextView tariffPill = txt(String.format(Locale.US, "%d%% · $%.2f/gal", Math.round(fuelPct * 100f), a.prefs.price()),
-                13, true, Color.WHITE);
-        tariffPill.setBackground(SakuraDialog.pill((fuelColor & 0x00FFFFFF) | 0x55000000, fuelColor, px(10), px(1.5f)));
-        tariffPill.setPadding(px(10), px(5), px(10), px(5));
-        fuelRow.addView(tariffPill);
+        fuelRow.addView(fuelMain, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        rangePill.setPadding(px(10), px(5), px(10), px(5));
+        fuelRow.addView(rangePill);
         c2.addView(fuelRow);
-        c2.addView(progressBar(fuelPct, fuelColor, "Nivel estimado en tanque"));
-        fullBtn(c2, "Registrar recarga / calibrar tanque", BLUE, v -> {
+
+        final FrameLayout barHolder = new FrameLayout(a);
+        c2.addView(barHolder);
+
+        final TextView tankVal = txt("", 15.5f, true, Color.WHITE);
+        final TextView kmlVal = txt("", 15.5f, true, Color.WHITE);
+        final TextView resVal = txt("", 15.5f, true, Color.WHITE);
+
+        final Runnable refreshFuelCard = () -> {
+            float l = a.prefs.liters();
+            float cap = Math.max(1f, a.prefs.tankCapacity());
+            float pct = Math.max(0f, Math.min(1f, l / cap));
+            int col = l <= a.prefs.fuelReserveLiters() ? RED : (pct < 0.40f ? AMBER : BLUE);
+            fuelMain.setText(String.format(Locale.US, "%.1f L / %.0f L (%d%%)", l, cap, Math.round(pct * 100f)));
+            rangePill.setText("Autonomía ~" + a.prefs.estimatedRangeKm() + " km");
+            rangePill.setBackground(SakuraDialog.pill((col & 0x00FFFFFF) | 0x55000000, col, px(10), px(1.5f)));
+            barHolder.removeAllViews();
+            barHolder.addView(progressBar(pct, col,
+                    String.format(Locale.US, "Reserva: %.1f L · Precio ref.: $%.2f/gal",
+                            a.prefs.fuelReserveLiters(), a.prefs.price())));
+            tankVal.setText(String.format(Locale.US, "%.0f L", cap));
+            kmlVal.setText(String.format(Locale.US, "%.1f km/L", a.prefs.kmPerLiter()));
+            resVal.setText(String.format(Locale.US, "%.1f L", a.prefs.fuelReserveLiters()));
+            a.updateFuel();
+        };
+
+        LinearLayout rowCap = row(c2);
+        addWeighted(rowCap, stepperBox("Capacidad del tanque (20–120 L)", tankVal, BLUE,
+                () -> { a.prefs.setTankCapacity(a.prefs.tankCapacity() - 1f); refreshFuelCard.run(); },
+                () -> { a.prefs.setTankCapacity(a.prefs.tankCapacity() + 1f); refreshFuelCard.run(); }));
+        addWeighted(rowCap, stepperBox("Rendimiento real (km/L)", kmlVal, GREEN,
+                () -> { a.prefs.setKmPerLiter(a.prefs.kmPerLiter() - 0.5f); refreshFuelCard.run(); },
+                () -> { a.prefs.setKmPerLiter(a.prefs.kmPerLiter() + 0.5f); refreshFuelCard.run(); }));
+
+        LinearLayout rowRes = row(c2);
+        addWeighted(rowRes, stepperBox("Alerta de reserva (L)", resVal, AMBER,
+                () -> { a.prefs.setFuelReserveLiters(a.prefs.fuelReserveLiters() - 0.5f); refreshFuelCard.run(); },
+                () -> { a.prefs.setFuelReserveLiters(a.prefs.fuelReserveLiters() + 0.5f); refreshFuelCard.run(); }));
+        refreshFuelCard.run();
+
+        fullBtn(c2, "Registrar recarga / calibrar nivel", BLUE, v -> {
             dialog.dismiss();
             HomeDialogs.showFuel(a);
         });
@@ -749,6 +1039,22 @@ final class SettingsDialog {
             dialog.dismiss();
             CalendarDialog.show(a);
         });
+    }
+
+    private void showVehicleNameDialog() {
+        final SakuraDialog sd = new SakuraDialog(a, "Marca y modelo del vehículo", 0.56f);
+        sd.label("Visible en la pantalla principal, saludo y reportes PDF/PNG:");
+        final EditText ed = sd.input("Ej. Toyota Corolla / Chevrolet Corsa",
+                a.prefs.vehicleName(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        LinearLayout btns = sd.row();
+        sd.add(btns, sd.button("Cancelar", RED, v -> sd.dismiss()));
+        sd.add(btns, sd.button("Guardar", GREEN, v -> {
+            a.prefs.setVehicleName(ed.getText().toString().trim());
+            a.refreshCar();
+            sd.dismiss();
+            selectTab(2);
+        }));
+        sd.show();
     }
 
     private LinearLayout progressBar(float fraction, int color, String caption) {
@@ -779,9 +1085,69 @@ final class SettingsDialog {
         return wrap;
     }
 
-    // ---------- Pestaña 4: Multimedia y Red ----------
+    // ---------- Pestaña 4: Accesos Directos, Multimedia y Red ----------
 
     private void buildAudioNetTab() {
+        LinearLayout cs = card("Accesos directos de Inicio y Dock",
+                "Configura qué aplicación abre cada botón para adaptarlo a cualquier radio Android.");
+        String[][] slots = {
+            {LauncherPrefs.SHORTCUT_PHONE, "Teléfono (Inicio)"},
+            {LauncherPrefs.SHORTCUT_EQ, "Ecualizador / Audio (Inicio)"},
+            {LauncherPrefs.SHORTCUT_RADIO, "Radio FM (Dock)"},
+            {LauncherPrefs.SHORTCUT_LOCAL, "Música Local (Dock)"},
+            {LauncherPrefs.SHORTCUT_BT, "Música Bluetooth (Dock)"},
+            {LauncherPrefs.SHORTCUT_NAV, "Navegación (Dock)"}
+        };
+        PackageManager pm = a.getPackageManager();
+        for (final String[] slotInfo : slots) {
+            final String slot = slotInfo[0];
+            final String label = slotInfo[1];
+            String target = a.prefs.shortcutTarget(slot);
+            String pkg = target.contains("/") ? target.substring(0, target.indexOf('/')) : target;
+            String appLabel = "Sin asignar (toca para elegir)";
+            Drawable appIcon = null;
+            if (!pkg.isEmpty()) {
+                appLabel = pkg;
+                try {
+                    appLabel = String.valueOf(pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)));
+                    appIcon = pm.getApplicationIcon(pkg);
+                } catch (Exception ignored) { }
+            }
+
+            LinearLayout item = new LinearLayout(a);
+            item.setOrientation(LinearLayout.HORIZONTAL);
+            item.setGravity(Gravity.CENTER_VERTICAL);
+            item.setPadding(px(10), px(8), px(10), px(8));
+            item.setBackground(SakuraDialog.pill(0x1EFFFFFF, 0x33FFFFFF, px(12), px(1)));
+            item.setClickable(true);
+            item.setOnClickListener(v ->
+                    HomeDialogs.showShortcutPicker(a, slot, label, () -> selectTab(3)));
+
+            if (appIcon != null) {
+                ImageView iv = new ImageView(a);
+                iv.setImageDrawable(appIcon);
+                LinearLayout.LayoutParams lpI = new LinearLayout.LayoutParams(px(32), px(32));
+                lpI.setMargins(0, 0, px(10), 0);
+                item.addView(iv, lpI);
+            }
+
+            LinearLayout meta = new LinearLayout(a);
+            meta.setOrientation(LinearLayout.VERTICAL);
+            meta.addView(txt(label, 14.5f, true, Color.WHITE));
+            meta.addView(txt(appLabel, 12, false, MUTED));
+            item.addView(meta, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView badge = txt("Cambiar", 12, true, BLUE);
+            badge.setPadding(px(8), px(4), px(8), px(4));
+            badge.setBackground(SakuraDialog.pill(0x224CC9F0, BLUE, px(8), px(1)));
+            item.addView(badge);
+
+            LinearLayout.LayoutParams lpIt = new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lpIt.setMargins(0, 0, 0, px(6));
+            cs.addView(item, lpIt);
+        }
+
         boolean notifOk = isNotificationListenerEnabled();
         LinearLayout c2 = card("Permiso de reproductor multimedia",
                 "Muestra carátulas y controla Spotify u otras apps desde el inicio.");
