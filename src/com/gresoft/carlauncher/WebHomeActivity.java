@@ -69,13 +69,8 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
 
     private static final String TAG = "WebHome";
 
-    private static final String PKG_PHONE = "com.jancar.bluetooth";
-    private static final String PKG_EQ = "com.jancar.audiosettings";
-    private static final String PKG_RADIO = "com.jancar.radio";
-    private static final String PKG_MUSIC = "com.jancar.music";
-    private static final String BT_MUSIC = "com.jancar.music/com.jancar.music.activity.BTMusicActivity";
-
     private static final int REQ_LOCATION = 1;
+    private static final int REQ_PICK_CAR_PHOTO = 2;
 
     private static final long TICK_MS = 500;
     private static final long WEATHER_EVERY_MS = 30 * 60 * 1000;
@@ -97,6 +92,8 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
 
     // Estado compartido con los dialogos
     LauncherPrefs prefs;
+    ThemeConfig themeCfg;
+    private Runnable pendingCarPhotoCallback;
 
     private final Handler handler = new Handler();
     private NowPlaying nowPlaying;
@@ -151,6 +148,9 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_PAN);
         setContentView(R.layout.activity_web_home);
         prefs = new LauncherPrefs(this);
+        prefs.ensureDefaultShortcuts(this);
+        themeCfg = ThemeConfig.forPrefs(prefs);
+        VoiceAnnouncer.warmupAsync(this);
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         nowPlaying = NowPlaying.get(this);
 
@@ -264,13 +264,13 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
-    /** Botones neon, aguja, insignia y esquinas redondeadas. */
+    /** Botones neon, aguja, insignia y esquinas redondeadas segun ThemeConfig. */
     private void styleControls() {
-        styleDock(btnPhone, 0xFF2ECC71);   // verde
-        styleDock(btnEq, 0xFFFFB020);      // ambar
-        styleDock(btnRadio, 0xFFFF6B2C);   // naranja
-        styleDock(btnLocal, 0xFFFF4D8D);   // rosa
-        styleDock(btnBt, 0xFF3AA7FF);      // azul
+        styleDock(btnPhone, themeCfg.dockPhoneColor);
+        styleDock(btnEq, themeCfg.dockEqColor);
+        styleDock(btnRadio, themeCfg.dockRadioColor);
+        styleDock(btnLocal, themeCfg.dockLocalColor);
+        styleDock(btnBt, themeCfg.dockBtColor);
         styleRound(btnApps);
         styleRound(btnSettings);
         styleRound(btnPrev);
@@ -285,19 +285,17 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         n.setCornerRadius(px(2));
         needle.setBackground(n);
 
-        navBadge.setBackground(SakuraDialog.pill(0x99000000, 0x55FFFFFF, px(14), px(1)));
-        mapArrow.setColorFilter(0xFFFF4D8D);
+        navBadge.setBackground(SakuraDialog.pill(0x99000000, 0x55FFFFFF, px(themeCfg.cornerRadiusDp), px(1)));
+        mapArrow.setColorFilter(themeCfg.accentPink);
 
-        roundOutline(mapContainer, 0.08f);
-        roundOutline(cover, 0.14f);
+        roundOutline(mapContainer, themeCfg.mapCornerFraction);
+        roundOutline(cover, themeCfg.coverCornerFraction);
 
-        // ODOMETRO grande y nitido (valor 22sp en negrita, etiqueta 14sp) con sombra para leerlo de un vistazo.
         odo.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        odo.setTextSize(TypedValue.COMPLEX_UNIT_SP, ODO_VALUE_SP);
+        odo.setTextSize(TypedValue.COMPLEX_UNIT_SP, themeCfg.odoValueSp);
         odo.setShadowLayer(px(3), 0, px(1), 0xE6000000);
-        // TRIP: el propio texto es el boton (etiqueta 13sp, valor 20sp en negrita, minimo 48dp, relleno 10dp).
         trip.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-        trip.setTextSize(TypedValue.COMPLEX_UNIT_SP, TRIP_VALUE_SP);
+        trip.setTextSize(TypedValue.COMPLEX_UNIT_SP, themeCfg.tripValueSp);
         trip.setShadowLayer(px(3), 0, px(1), 0xE6000000);
         trip.setMinHeight(px(48));
         root.addOnLayoutChangeListener((v, left, top, right, bottom, oldL, oldT, oldR, oldB) -> {
@@ -347,17 +345,17 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     private void setClicks() {
-        btnPhone.setOnClickListener(v -> openApp(PKG_PHONE));
-        btnEq.setOnClickListener(v -> openApp(PKG_EQ));
-        btnRadio.setOnClickListener(v -> openApp(PKG_RADIO));
-        btnLocal.setOnClickListener(v -> openApp(PKG_MUSIC));
-        btnBt.setOnClickListener(v -> openApp(BT_MUSIC));
+        bindShortcutButton(btnPhone, LauncherPrefs.SHORTCUT_PHONE, "Teléfono", null);
+        bindShortcutButton(btnEq, LauncherPrefs.SHORTCUT_EQ, "Ecualizador", null);
+        bindShortcutButton(btnRadio, LauncherPrefs.SHORTCUT_RADIO, "Radio", null);
+        bindShortcutButton(btnLocal, LauncherPrefs.SHORTCUT_LOCAL, "Música local", null);
+        bindShortcutButton(btnBt, LauncherPrefs.SHORTCUT_BT, "Música Bluetooth", null);
         btnApps.setOnClickListener(v -> HomeDialogs.showAppDrawer(this));
         btnSettings.setOnClickListener(v -> HomeDialogs.showSettings(this));
 
-        mapTouch.setOnClickListener(v -> openApp(prefs.navPackage()));
+        mapTouch.setOnClickListener(v -> openApp(prefs.shortcutTarget(LauncherPrefs.SHORTCUT_NAV)));
         mapTouch.setOnLongClickListener(v -> {
-            HomeDialogs.showNavChooser(this);
+            HomeDialogs.showShortcutPicker(this, LauncherPrefs.SHORTCUT_NAV, "Navegación", this::updateNavBadge);
             return true;
         });
         carTouch.setOnClickListener(v -> HomeDialogs.showCarPicker(this));
@@ -372,10 +370,16 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         fuelTouch.setOnClickListener(fuel);
         fuelBar.setOnClickListener(fuel);
         fuelLiters.setOnClickListener(fuel);
-        // ODÓMETRO: caja propia, solo calibrar el km total y el aceite. El texto TRIP (esquina inferior derecha)
-        // es el propio botón: tocarlo abre la confirmación para poner el viaje en 0.0 km.
         odoTouch.setOnClickListener(v -> HomeDialogs.showOdometer(this));
         trip.setOnClickListener(v -> HomeDialogs.confirmTripReset(this));
+    }
+
+    private void bindShortcutButton(View btn, final String slot, final String label, final Runnable afterChange) {
+        btn.setOnClickListener(v -> openApp(prefs.shortcutTarget(slot)));
+        btn.setOnLongClickListener(v -> {
+            HomeDialogs.showShortcutPicker(this, slot, label, afterChange);
+            return true;
+        });
     }
 
     // ---------- Tema, fondos y auto ----------
@@ -408,6 +412,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     void reloadPackAndTheme() {
+        themeCfg = ThemeConfig.forPrefs(prefs);
         bgNight = null;
         carKey = null;
         applyTheme();
@@ -429,6 +434,17 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     private void showCar(boolean on) {
+        if (prefs.useCustomCarPhoto()) {
+            File custom = LauncherPrefs.customCarPhotoFile(this);
+            String customKey = "custom#" + custom.lastModified();
+            if (customKey.equals(carKey)) return;
+            Bitmap cbm = loadFile(custom);
+            if (cbm != null) {
+                car.setImageBitmap(cbm);
+                carKey = customKey;
+                return;
+            }
+        }
         String variant = prefs.effectiveCarVariant(); // por fecha (automatico) o la elegida a mano
         String key = variant + (on ? "#on" : "#off");
         if (key.equals(carKey)) return;
@@ -446,18 +462,23 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     private void recolor(boolean night) {
-        int primary = night ? 0xFFFFFFFF : 0xFF1B2340;
-        int secondary = night ? 0xBFFFFFFF : 0xFF4A5370;
+        int primary = themeCfg.primaryText(night);
+        int secondary = themeCfg.secondaryText(night);
         for (TextView t : primaryTexts) t.setTextColor(primary);
         for (TextView t : secondaryTexts) t.setTextColor(secondary);
-        fuelLiters.setTextColor(night ? 0xFF7FEFFF : 0xFF0B6E8A); // litros en cian claro
-        odo.setTextColor(night ? 0xFFFF8A2A : 0xFFC2570A);
-        trip.setTextColor(night ? 0xFF3AA7FF : 0xFF1565C0);
+        updateFuelColor(night);
+        odo.setTextColor(themeCfg.odoText(night));
+        trip.setTextColor(themeCfg.tripText(night));
         styleTripButton(night);
-        oilAlert.setTextColor(night ? 0xFFFF5252 : 0xFFC62828);
+        oilAlert.setTextColor(themeCfg.alertText(night));
         btnPrev.setColorFilter(Color.WHITE);
         btnNext.setColorFilter(Color.WHITE);
         fuelBar.setOffColor(night ? 0x40FFFFFF : 0x331B2340);
+    }
+
+    private void updateFuelColor(boolean night) {
+        boolean reserve = prefs.liters() <= prefs.fuelReserveLiters();
+        fuelLiters.setTextColor(reserve ? themeCfg.alertText(night) : themeCfg.fuelText(night));
     }
 
     /** El texto TRIP es el boton: borde luminoso estilo HUD (azul del TRIP) que se rellena al presionar. */
@@ -555,8 +576,11 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
 
     // ---------- Variante del auto (usada por HomeDialogs) ----------
 
-    /** Carga una miniatura de una variante (o pack externo) para mostrarla en selectores y ajustes. */
+    /** Carga una miniatura de una variante (o pack externo / foto propia) para mostrarla en selectores y ajustes. */
     Bitmap loadCarPreviewBitmap(String variant, boolean lightsOn) {
+        if ("custom".equals(variant)) {
+            return loadFile(LauncherPrefs.customCarPhotoFile(this));
+        }
         String suffix = lightsOn ? "_on.png" : "_off.png";
         String file = variant + suffix;
         try {
@@ -580,6 +604,19 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         return null;
     }
 
+    void pickCustomCarPhoto(Runnable onPicked) {
+        pendingCarPhotoCallback = onPicked;
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+            startActivityForResult(intent, REQ_PICK_CAR_PHOTO);
+        } catch (Exception e) {
+            pendingCarPhotoCallback = null;
+            toast("No se pudo abrir el selector de imágenes");
+        }
+    }
+
     /** Vuelve a cargar el auto tras cambiar la variante o el modo automatico por fecha. */
     void refreshCar() {
         carKey = null;
@@ -589,8 +626,10 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     // ---------- Navegacion, apps y reproductor ----------
 
     void updateNavBadge() {
-        String pkg = prefs.navPackage();
-        String fallback = LauncherPrefs.NAV_MAPS.equals(prefs.navApp()) ? "Google Maps" : "Waze";
+        String target = prefs.shortcutTarget(LauncherPrefs.SHORTCUT_NAV);
+        if (target.isEmpty()) target = prefs.navPackage();
+        String pkg = target.contains("/") ? target.substring(0, target.indexOf('/')) : target;
+        String fallback = LauncherPrefs.PKG_MAPS.equals(pkg) ? "Google Maps" : "Navegación";
         try {
             PackageManager pm = getPackageManager();
             navIcon.setImageDrawable(pm.getApplicationIcon(pkg));
@@ -675,9 +714,9 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         if (cur == NowPlaying.Source.APP && nowPlaying.track(cur).playing) {
             nowPlaying.open(this);
         } else if (LauncherPrefs.SRC_BT.equals(prefs.lastSource())) {
-            openApp(BT_MUSIC);
+            openApp(prefs.shortcutTarget(LauncherPrefs.SHORTCUT_BT));
         } else {
-            openApp(PKG_MUSIC);
+            openApp(prefs.shortcutTarget(LauncherPrefs.SHORTCUT_LOCAL));
         }
     }
 
@@ -713,7 +752,13 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     };
 
     void showDriverPrompt() {
-        if (isFinishing() || (driverDialog != null && driverDialog.dialog.isShowing())) return;
+        if (isFinishing()) return;
+        if (LauncherPrefs.getDriverCount(this) <= 1) {
+            LauncherPrefs.setActiveDriver(this, 0);
+            onDriverChosen(0);
+            return;
+        }
+        if (driverDialog != null && driverDialog.dialog.isShowing()) return;
         driverDialog = HomeDialogs.showDriverPrompt(this);
     }
 
@@ -867,10 +912,11 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         return String.format(Locale.US, "%.1f", v);
     }
 
-    private void updateFuel() {
+    void updateFuel() {
         float l = prefs.liters();
-        fuelBar.setLevel(l, LauncherPrefs.TANK_L);
+        fuelBar.setLevel(l, prefs.tankCapacity());
         fuelLiters.setText(one(l) + " L");
+        updateFuelColor(currentNight);
     }
 
     /** TRIP: etiqueta (13sp) y valor (20sp, negrita) en dos lineas; el texto completo es el boton de reinicio. */
@@ -910,7 +956,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
             prefs.setSeenGps(gps);
             prefs.setTrip(prefs.trip() + km);
             prefs.addDistance(km, prefs.driver()); // km del mes, por conductor (reporte mensual)
-            prefs.setLiters(Math.max(0f, prefs.liters() - km / LauncherPrefs.KM_PER_LITER));
+            prefs.setLiters(Math.max(0f, prefs.liters() - km / prefs.kmPerLiter()));
             updateTrip();
             updateFuel();
         }
@@ -924,14 +970,14 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     void addFuel(float litersAdded, float price, float dollars) {
-        prefs.setLiters(Math.min(LauncherPrefs.TANK_L, prefs.liters() + litersAdded));
+        prefs.setLiters(Math.min(prefs.tankCapacity(), prefs.liters() + litersAdded));
         prefs.setPrice(price);
         prefs.addFuelLog(dollars, litersAdded, Odometer.currentKm(this)); // registro mensual
         updateFuel();
     }
 
     void setFuelLevel(float liters) {
-        float clamped = Math.max(0f, Math.min(LauncherPrefs.TANK_L, liters));
+        float clamped = Math.max(0f, Math.min(prefs.tankCapacity(), liters));
         prefs.setLiters(clamped);
         updateFuel();
     }
@@ -1097,6 +1143,63 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         miniMap.onPause();
         handler.removeCallbacks(tick);
         lm.removeUpdates(this);
+    }
+
+    @Override
+    protected void onActivityResult(int reqCode, int resCode, Intent data) {
+        super.onActivityResult(reqCode, resCode, data);
+        if (reqCode == REQ_PICK_CAR_PHOTO && resCode == RESULT_OK && data != null && data.getData() != null) {
+            final Uri uri = data.getData();
+            final Runnable cb = pendingCarPhotoCallback;
+            pendingCarPhotoCallback = null;
+            new Thread(() -> {
+                boolean ok = saveCustomCarImage(uri);
+                runOnUiThread(() -> {
+                    if (ok) {
+                        prefs.setUseCustomCarPhoto(true);
+                        refreshCar();
+                        toast("Imagen personalizada aplicada");
+                        if (cb != null) cb.run();
+                    } else {
+                        toast("No se pudo cargar esa imagen");
+                    }
+                });
+            }, "CarPhotoImport").start();
+        } else if (reqCode == REQ_PICK_CAR_PHOTO) {
+            pendingCarPhotoCallback = null;
+        }
+    }
+
+    private boolean saveCustomCarImage(Uri uri) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return false;
+                BitmapFactory.decodeStream(in, null, bounds);
+            }
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return false;
+            int sample = 1;
+            while (bounds.outWidth / (sample * 2) >= 1280) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            opts.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            Bitmap bmp;
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) return false;
+                bmp = BitmapFactory.decodeStream(in, null, opts);
+            }
+            if (bmp == null) return false;
+            File out = LauncherPrefs.customCarPhotoFile(this);
+            try (FileOutputStream fos = new FileOutputStream(out)) {
+                bmp.compress(Bitmap.CompressFormat.PNG, 95, fos);
+            }
+            bmp.recycle();
+            return out.isFile() && out.length() > 0;
+        } catch (Throwable t) {
+            Log.w(TAG, "Error guardando foto personalizada del auto", t);
+            return false;
+        }
     }
 
     @Override

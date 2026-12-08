@@ -61,6 +61,7 @@ final class MonthlyReportExporter {
     /** Datos del mes ya listos para dibujar. */
     static final class Data {
         int year, month;                 // month: 0-11
+        String vehicleName = LauncherPrefs.DEFAULT_VEHICLE_NAME;
         float km, kmGregory, kmSilvia;
         final List<String> driverNames = new ArrayList<>();
         final List<Float> driverKms = new ArrayList<>();
@@ -76,6 +77,7 @@ final class MonthlyReportExporter {
         Data d = new Data();
         d.year = year;
         d.month = month;
+        d.vehicleName = prefs.vehicleName();
         float[] s = prefs.monthStats(ym);
         d.km = s[0];
         d.kmGregory = s[1];
@@ -115,7 +117,7 @@ final class MonthlyReportExporter {
         TextPaint title = text(64, Color.WHITE, true);
         c.drawText("REPORTE MENSUAL · " + MESES[d.month].toUpperCase(Locale.ROOT) + " " + d.year, 80, 120, title);
         TextPaint sub = text(34, PINK, false);
-        c.drawText("Chevrolet Corsa", 80, 164, sub);
+        c.drawText(d.vehicleName, 80, 164, sub);
 
         // Tarjetas 3 x 2
         String[] labels = {"Km recorridos", "Recargas de combustible", "Gasto en combustible",

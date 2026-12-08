@@ -683,26 +683,40 @@ final class NowPlaying {
     /** Opens the screen that belongs to the current source. */
     void open(Context c) {
         Source s = current();
+        LauncherPrefs lp = new LauncherPrefs(c);
         if (s == Source.BT) {
-            ComponentName cn = ComponentName.unflattenFromString(JANCAR_BT_MUSIC);
-            if (cn != null) {
-                try {
-                    c.startActivity(new Intent(Intent.ACTION_MAIN)
-                            .addCategory(Intent.CATEGORY_LAUNCHER)
-                            .setComponent(cn)
-                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                    return;
-                } catch (RuntimeException ignored) { }
-            }
-            Intent fallback = c.getPackageManager().getLaunchIntentForPackage(JANCAR_MUSIC_PKG);
-            if (fallback != null) c.startActivity(fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            launchTarget(c, lp.shortcutTarget(LauncherPrefs.SHORTCUT_BT), JANCAR_MUSIC_PKG);
         } else if (s == Source.APP && controller != null) {
             Intent i = c.getPackageManager().getLaunchIntentForPackage(controller.getPackageName());
             if (i != null) c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
         } else {
-            Intent i = c.getPackageManager().getLaunchIntentForPackage(JANCAR_MUSIC_PKG);
-            if (i != null) c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            launchTarget(c, lp.shortcutTarget(LauncherPrefs.SHORTCUT_LOCAL), JANCAR_MUSIC_PKG);
         }
+    }
+
+    private static void launchTarget(Context c, String target, String fallbackPkg) {
+        if (target != null && !target.isEmpty()) {
+            if (target.contains("/")) {
+                ComponentName cn = ComponentName.unflattenFromString(target);
+                if (cn != null) {
+                    try {
+                        c.startActivity(new Intent(Intent.ACTION_MAIN)
+                                .addCategory(Intent.CATEGORY_LAUNCHER)
+                                .setComponent(cn)
+                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        return;
+                    } catch (RuntimeException ignored) { }
+                }
+            }
+            String pkg = target.contains("/") ? target.substring(0, target.indexOf('/')) : target;
+            Intent i = c.getPackageManager().getLaunchIntentForPackage(pkg);
+            if (i != null) {
+                c.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return;
+            }
+        }
+        Intent fb = c.getPackageManager().getLaunchIntentForPackage(fallbackPkg);
+        if (fb != null) c.startActivity(fb.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     // ---------- Posicion y duracion ----------
