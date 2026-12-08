@@ -1,12 +1,16 @@
 package com.gresoft.carlauncher;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.provider.Settings;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
@@ -25,12 +29,24 @@ final class LauncherPrefs {
     static final String PKG_WAZE = "com.waze";
     static final String PKG_MAPS = "com.google.android.apps.maps";
 
-    static final float TANK_L = 40f;               // capacidad / tope del tanque
-    static final float KM_PER_LITER = 8.5f;        // rendimiento calibrado: 1 litro cada 8.5 km
+    static final float TANK_L = 45f;               // capacidad por defecto del tanque (20..120 L)
+    static final float KM_PER_LITER = 11.5f;       // rendimiento por defecto (km/L)
+    static final float DEFAULT_RESERVE_L = 7.0f;   // nivel de reserva por defecto (L)
+    static final String DEFAULT_VEHICLE_NAME = "Chevrolet Corsa";
     static final float LITERS_PER_GALLON = 3.785f;
     static final float DEFAULT_PRICE = 3.12f;      // USD por galon: Gasolina Extra Ecuador (se edita en el modal)
     static final int DEFAULT_ODOMETER = 184530;    // km iniciales la primera vez
     static final int OIL_WARN_KM = 1000;           // avisar cuando falten 1000 km o menos
+
+    static final String DEFAULT_VOICE_ID = "vits-piper-es_MX-claude-high-int8";
+    static final String ALT_VOICE_ID = "vits-piper-es_MX-ald-medium-int8";
+
+    static final String SHORTCUT_PHONE = "phone";
+    static final String SHORTCUT_EQ = "eq";
+    static final String SHORTCUT_RADIO = "radio";
+    static final String SHORTCUT_LOCAL = "local";
+    static final String SHORTCUT_BT = "bt";
+    static final String SHORTCUT_NAV = "nav";
 
     static final String DRIVER_GREGORY = "Gregory";
     static final String DRIVER_SILVIA = "Silvia";
@@ -645,11 +661,168 @@ final class LauncherPrefs {
     }
 
     float tankCapacity() {
-        return p.getFloat("tank_capacity_l", TANK_L);
+        float v = p.getFloat("tank_capacity_l", TANK_L);
+        return Math.max(20f, Math.min(120f, v));
     }
 
     void setTankCapacity(float liters) {
-        p.edit().putFloat("tank_capacity_l", liters).apply();
+        float clamped = Math.max(20f, Math.min(120f, liters));
+        p.edit().putFloat("tank_capacity_l", clamped).apply();
+        if (liters() > clamped) setLiters(clamped);
+    }
+
+    float kmPerLiter() {
+        float v = p.getFloat("km_per_liter", KM_PER_LITER);
+        return Math.max(3f, Math.min(40f, v));
+    }
+
+    void setKmPerLiter(float kml) {
+        p.edit().putFloat("km_per_liter", Math.max(3f, Math.min(40f, kml))).apply();
+    }
+
+    float fuelReserveLiters() {
+        float cap = tankCapacity();
+        float v = p.getFloat("fuel_reserve_l", DEFAULT_RESERVE_L);
+        return Math.max(2f, Math.min(cap * 0.5f, v));
+    }
+
+    void setFuelReserveLiters(float liters) {
+        float cap = tankCapacity();
+        p.edit().putFloat("fuel_reserve_l", Math.max(2f, Math.min(cap * 0.5f, liters))).apply();
+    }
+
+    int estimatedRangeKm() {
+        return Math.max(0, Math.round(liters() * kmPerLiter()));
+    }
+
+    String vehicleName() {
+        String s = p.getString("vehicle_name", DEFAULT_VEHICLE_NAME).trim();
+        return s.isEmpty() ? DEFAULT_VEHICLE_NAME : s;
+    }
+
+    void setVehicleName(String name) {
+        String clean = name == null ? "" : name.trim();
+        p.edit().putString("vehicle_name", clean.isEmpty() ? DEFAULT_VEHICLE_NAME : clean).apply();
+    }
+
+    static File customCarPhotoFile(Context c) {
+        return new File(c.getFilesDir(), "custom_car.png");
+    }
+
+    boolean useCustomCarPhoto() {
+        return p.getBoolean("use_custom_car", false);
+    }
+
+    void setUseCustomCarPhoto(boolean on) {
+        p.edit().putBoolean("use_custom_car", on).apply();
+    }
+
+    // ---------- Voz neural Sherpa-ONNX ----------
+
+    String selectedVoiceId() {
+        String id = p.getString("voice_id", DEFAULT_VOICE_ID).trim();
+        return id.isEmpty() ? DEFAULT_VOICE_ID : id;
+    }
+
+    void setSelectedVoiceId(String id) {
+        if (id != null && !id.trim().isEmpty()) {
+            p.edit().putString("voice_id", id.trim()).apply();
+        }
+    }
+
+    float voiceSpeed() {
+        float s = p.getFloat("voice_speed", 1.0f);
+        return Math.max(0.85f, Math.min(1.25f, s));
+    }
+
+    void setVoiceSpeed(float speed) {
+        p.edit().putFloat("voice_speed", Math.max(0.85f, Math.min(1.25f, speed))).apply();
+    }
+
+    // ---------- Tema modular ----------
+
+    String themeStyle() {
+        return p.getString("theme_style", ThemeConfig.STYLE_CLASSIC);
+    }
+
+    void setThemeStyle(String style) {
+        p.edit().putString("theme_style", style == null || style.trim().isEmpty()
+                ? ThemeConfig.STYLE_CLASSIC : style.trim()).apply();
+    }
+
+    // ---------- Accesos directos personalizables ----------
+
+    String shortcutTarget(String slot) {
+        return p.getString("sc_" + slot, "");
+    }
+
+    void setShortcutTarget(String slot, String target) {
+        p.edit().putString("sc_" + slot, target == null ? "" : target.trim()).apply();
+    }
+
+    void ensureDefaultShortcuts(Context c) {
+        if (p.getBoolean("sc_init_v1", false)) return;
+        PackageManager pm = c.getPackageManager();
+        String selfPkg = c.getPackageName();
+        assignIfEmpty(selfPkg, pm, SHORTCUT_PHONE,
+                new String[]{"com.jancar.bluetooth", "com.syu.bt", "com.xyauto.bt", "com.android.dialer", "com.google.android.dialer"},
+                new String[]{"bluetooth", "phone", "teléfono", "dialer", "llamar"});
+        assignIfEmpty(selfPkg, pm, SHORTCUT_EQ,
+                new String[]{"com.jancar.audiosettings", "com.jancar.eq", "com.syu.eq", "com.xyauto.eq", "com.android.musicfx"},
+                new String[]{"eq", "dsp", "audio", "sound", "ecualizador"});
+        assignIfEmpty(selfPkg, pm, SHORTCUT_RADIO,
+                new String[]{"com.jancar.radio", "com.syu.radio", "com.xyauto.radio", "com.ts.radio", "com.nwd.radio"},
+                new String[]{"radio", "fm"});
+        assignIfEmpty(selfPkg, pm, SHORTCUT_LOCAL,
+                new String[]{"com.jancar.music", "com.syu.music", "com.xyauto.music", "com.spotify.music", "com.google.android.apps.youtube.music"},
+                new String[]{"music", "música", "spotify", "player"});
+        assignIfEmpty(selfPkg, pm, SHORTCUT_BT,
+                new String[]{"com.jancar.music/com.jancar.music.activity.BTMusicActivity", "com.jancar.bt", "com.syu.btmusic", "com.spotify.music"},
+                new String[]{"btmusic", "bt music", "música bt", "bluetooth", "spotify"});
+        assignIfEmpty(selfPkg, pm, SHORTCUT_NAV,
+                new String[]{PKG_WAZE, PKG_MAPS},
+                new String[]{"waze", "maps", "nav", "gps"});
+        p.edit().putBoolean("sc_init_v1", true).apply();
+    }
+
+    private void assignIfEmpty(String selfPkg, PackageManager pm, String slot, String[] candidates, String[] keywords) {
+        if (!shortcutTarget(slot).isEmpty()) return;
+        for (String cand : candidates) {
+            String pkg = cand.contains("/") ? cand.substring(0, cand.indexOf('/')) : cand;
+            try {
+                pm.getPackageInfo(pkg, 0);
+                setShortcutTarget(slot, cand);
+                return;
+            } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        Intent main = new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER);
+        List<ResolveInfo> apps = pm.queryIntentActivities(main, 0);
+        for (String kw : keywords) {
+            for (ResolveInfo ri : apps) {
+                String label = (ri.loadLabel(pm) + " " + ri.activityInfo.packageName).toLowerCase(Locale.ROOT);
+                if (label.contains(kw) && !ri.activityInfo.packageName.equals(selfPkg)) {
+                    setShortcutTarget(slot, ri.activityInfo.packageName);
+                    return;
+                }
+            }
+        }
+        // Fallback al candidato principal si no se encontro coincidencia
+        setShortcutTarget(slot, candidates[0]);
+    }
+
+    // ---------- Conductores ----------
+
+    static int getDriverCount(Context ctx) {
+        return new LauncherPrefs(ctx).driverCount();
+    }
+
+    static void setActiveDriver(Context ctx, int index) {
+        new LauncherPrefs(ctx).setActiveDriver(index);
+    }
+
+    void setActiveDriver(int index) {
+        int clamped = Math.max(0, Math.min(driverCount() - 1, index));
+        setDriver(driverName(clamped));
     }
 
     int driverCount() {
