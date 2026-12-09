@@ -1,10 +1,12 @@
 #!/bin/sh
 # Compila el APK de GreSoft Launcher sin Gradle y opcionalmente lo instala por ADB.
 #
-#   sh build.sh            -> build/GreSoftLauncher.apk
+#   sh build.sh            -> build/GreSoftLauncher.apk (produccion: armeabi-v7a + arm64-v8a)
+#   DEV_X86=1 sh build.sh  -> incluye tambien lib/x86_64/ para probar en emulador x86_64
 #   sh build.sh install    -> compila e instala con `adb install -r` (RADIO=<ip>:5555 para Wi-Fi)
 #
 # Variables opcionales:
+#   DEV_X86                           1 para incluir librerias nativas x86_64 en el APK (por defecto 0)
 #   ANDROID_HOME / ANDROID_SDK_ROOT   Ruta del Android SDK
 #   ANDROID_PLATFORM                  Plataforma de compilacion (por defecto android-33)
 #   BUILD_TOOLS                       Version de build-tools (por defecto la mas reciente)
@@ -121,6 +123,30 @@ if [ ! -f "$SHERPA_JAR" ]; then
     rm -rf libs/_sherpa
 fi
 
+# Cachea las 4 librerias nativas (.so) para armeabi-v7a, arm64-v8a y x86_64 desde sherpa-onnx AAR
+SHERPA_NATIVE_DIR=libs/native
+NEED_NATIVE_EXTRACT=0
+for abi in armeabi-v7a arm64-v8a x86_64; do
+    for so in libonnxruntime.so libsherpa-onnx-c-api.so libsherpa-onnx-cxx-api.so libsherpa-onnx-jni.so; do
+        [ -f "$SHERPA_NATIVE_DIR/$abi/$so" ] || NEED_NATIVE_EXTRACT=1
+    done
+done
+if [ "$NEED_NATIVE_EXTRACT" = "1" ]; then
+    echo "Extrayendo y cacheando librerias nativas Sherpa-ONNX (armeabi-v7a, arm64-v8a, x86_64)"
+    python -c 'import zipfile, os
+abis = ("armeabi-v7a", "arm64-v8a", "x86_64")
+sos = ("libonnxruntime.so", "libsherpa-onnx-c-api.so", "libsherpa-onnx-cxx-api.so", "libsherpa-onnx-jni.so")
+with zipfile.ZipFile("'"$SHERPA_AAR"'", "r") as aar:
+    for abi in abis:
+        for so in sos:
+            src = "jni/" + abi + "/" + so
+            dst = os.path.join("'"$SHERPA_NATIVE_DIR"'", abi, so)
+            os.makedirs(os.path.dirname(dst), exist_ok=True)
+            with open(dst, "wb") as f:
+                f.write(aar.read(src))
+' || die "No se pudieron extraer las librerias nativas (.so) de $SHERPA_AAR."
+fi
+
 # kotlin-stdlib requerido por OfflineTts.class
 KOTLIN_VERSION=1.9.24
 KOTLIN_JAR=libs/kotlin-stdlib-$KOTLIN_VERSION.jar
@@ -191,17 +217,14 @@ fi
 
 (cd build/dex && "$JDK/jar$EXE" uf ../unsigned.apk classes.dex)
 
-# Extrae librerias nativas (.so) de armeabi-v7a y arm64-v8a desde sherpa-onnx AAR y las empaqueta en lib/
-python -c 'import zipfile, os
-aar = zipfile.ZipFile("'"$SHERPA_AAR"'", "r")
-for name in aar.namelist():
-    if name.startswith("jni/armeabi-v7a/") or name.startswith("jni/arm64-v8a/"):
-        if name.endswith(".so"):
-            target = os.path.join("build/native/lib", name[len("jni/"):])
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            with open(target, "wb") as f:
-                f.write(aar.read(name))
-aar.close()
+# Empaqueta librerias nativas (.so) cacheadas sin compresion en lib/
+# Por defecto solo armeabi-v7a + arm64-v8a; con DEV_X86=1 incluye tambien x86_64 para emulador.
+DEV_X86=${DEV_X86:-0}
+python -c 'import zipfile, os, sys
+dev_x86 = sys.argv[1] == "1"
+abis = ["armeabi-v7a", "arm64-v8a"] + (["x86_64"] if dev_x86 else [])
+sos = ("libonnxruntime.so", "libsherpa-onnx-c-api.so", "libsherpa-onnx-cxx-api.so", "libsherpa-onnx-jni.so")
+print("ABIs nativas empaquetadas:", ", ".join(abis))
 
 src, tmp = "build/unsigned.apk", "build/unsigned_fixed.apk"
 with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
@@ -209,13 +232,13 @@ with zipfile.ZipFile(src, "r") as zin, zipfile.ZipFile(tmp, "w") as zout:
         data = zin.read(item.filename)
         item.filename = item.filename.replace("\\", "/")
         zout.writestr(item, data, compress_type=item.compress_type)
-    for root, dirs, files in os.walk("build/native/lib"):
-        for f in sorted(files):
-            full = os.path.join(root, f)
-            arc = "lib/" + os.path.relpath(full, "build/native/lib").replace("\\", "/")
+    for abi in abis:
+        for so in sos:
+            full = os.path.join("'"$SHERPA_NATIVE_DIR"'", abi, so)
+            arc = "lib/" + abi + "/" + so
             zout.write(full, arc, compress_type=zipfile.ZIP_STORED)
 os.replace(tmp, src)
-'
+' "$DEV_X86"
 
 "$BT/zipalign$EXE" -p -f 4 build/unsigned.apk build/aligned.apk
 "$BT/apksigner$BAT" sign --ks "$KEYSTORE" --ks-pass "pass:$KEYSTORE_PASS" --ks-key-alias "$KEY_ALIAS" \

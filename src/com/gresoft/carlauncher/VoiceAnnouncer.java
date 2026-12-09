@@ -32,6 +32,7 @@ final class VoiceAnnouncer {
     private static final Object TTS_LOCK = new Object();
     private static OfflineTts cachedTts;
     private static String cachedVoiceId;
+    private static volatile boolean jniUnavailable;
 
     private final Context ctx;
     private final AudioManager am;
@@ -98,7 +99,7 @@ final class VoiceAnnouncer {
     void speak(final String text, final String voiceId, final float speed, final Runnable onComplete) {
         stop();
         this.onComplete = onComplete;
-        if (text == null || text.trim().isEmpty()) {
+        if (text == null || text.trim().isEmpty() || jniUnavailable) {
             finish();
             return;
         }
@@ -119,6 +120,9 @@ final class VoiceAnnouncer {
                     return;
                 }
                 playSamples(audio.getSamples(), audio.getSampleRate(), gen);
+            } catch (UnsatisfiedLinkError | NoClassDefFoundError e) {
+                jniUnavailable = true;
+                Log.e(TAG, "Motor nativo Sherpa-ONNX no compatible con este dispositivo (JNI)", e);
             } catch (Throwable t) {
                 Log.e(TAG, "Error sintetizando voz offline", t);
             }
@@ -151,23 +155,36 @@ final class VoiceAnnouncer {
                 cachedTts = null;
                 cachedVoiceId = null;
             }
-            OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
-            vits.setModel(paths.modelPath);
-            vits.setTokens(paths.tokensPath);
-            vits.setDataDir(paths.dataDirPath);
+            try {
+                OfflineTtsVitsModelConfig vits = new OfflineTtsVitsModelConfig();
+                vits.setModel(paths.modelPath);
+                vits.setTokens(paths.tokensPath);
+                vits.setDataDir(paths.dataDirPath);
 
-            OfflineTtsModelConfig modelCfg = new OfflineTtsModelConfig();
-            modelCfg.setVits(vits);
-            modelCfg.setNumThreads(2);
-            modelCfg.setDebug(false);
-            modelCfg.setProvider("cpu");
+                OfflineTtsModelConfig modelCfg = new OfflineTtsModelConfig();
+                modelCfg.setVits(vits);
+                modelCfg.setNumThreads(2);
+                modelCfg.setDebug(false);
+                modelCfg.setProvider("cpu");
 
-            OfflineTtsConfig cfg = new OfflineTtsConfig();
-            cfg.setModel(modelCfg);
+                OfflineTtsConfig cfg = new OfflineTtsConfig();
+                cfg.setModel(modelCfg);
 
-            cachedTts = new OfflineTts(null, cfg);
-            cachedVoiceId = id;
-            return cachedTts;
+                cachedTts = new OfflineTts(null, cfg);
+                cachedVoiceId = id;
+                return cachedTts;
+            } catch (UnsatisfiedLinkError | NoClassDefFoundError e) {
+                jniUnavailable = true;
+                cachedTts = null;
+                cachedVoiceId = null;
+                Log.e(TAG, "No se pudo cargar libsherpa-onnx-jni.so en este dispositivo", e);
+                return null;
+            } catch (Throwable t) {
+                cachedTts = null;
+                cachedVoiceId = null;
+                Log.e(TAG, "Error inicializando OfflineTts", t);
+                return null;
+            }
         }
     }
 

@@ -10,6 +10,7 @@ libs/osmdroid-classes-*.jar
 libs/sherpa-onnx-classes-*.jar
 libs/kotlin-stdlib-*.jar
 libs/commons-compress-*.jar
+libs/native/
 
 # Llaves de firma privadas (no subir nunca)
 keys/
