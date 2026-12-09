@@ -6,17 +6,25 @@ Launcher Android nativo, ligero y modular desarrollado por **GreSoft Automotive*
 
 ## Funciones principales
 
-- **Pantalla principal nativa** (`WebHomeActivity` + `PctLayout`): diseño proporcional con tema Día/Noche automático según las luces reales del vehículo (`LightsMonitor` vía Binder a `com.jancar.services`), gráficos dinámicos del vehículo con rotación estacional por fechas y soporte para packs gráficos externos (`.zip`).
+- **Pantalla principal nativa** (`WebHomeActivity` + `PctLayout`): diseño proporcional con tema Día/Noche automático según las luces reales del vehículo (`LightsMonitor` vía Binder a `com.jancar[...]
 - **Minimapa offline** (`MiniMap`): `osmdroid` + `Mapsforge` 100% sin conexión usando `/sdcard/osmdroid/ecuador.map`.
 - **Clima resiliente** (`Weather`): Open-Meteo por GPS y catálogo offline de ciudades de Ecuador (sin depender de geolocalización por IP), con caché de 7 días y pronóstico por horas.
-- **Reproductor unificado** (`NowPlaying` + `JancarMedia`): carátulas, progreso con onda interactiva (`WaveformProgressView`) y controles para Spotify/apps (`NotificationListenerService`), reproductor nativo y Bluetooth A2DP de Jancar (`IMedia` vía Binder).
+- **Reproductor unificado** (`NowPlaying` + `JancarMedia`): carátulas, progreso con onda interactiva (`WaveformProgressView`) y controles para Spotify/apps (`NotificationListenerService`), reproducción inteligente y recuperación de portadas.
 - **Telemetría, Odómetro y SCV** (`Odometer`, `SpeedVolume`, `LoudnessInit`, `FuelBarView`):
   - Velocímetro analógico/digital, lectura de voltaje de batería (`ICar`), TRIP reiniciable, control de combustible y recordatorio de cambio de aceite.
   - **SCV**: compensación automática de volumen por velocidad conectada directamente al amplificador Jancar (`IAudio`).
   - Activación automática de *Loudness* al encender y despertar de ACC.
-- **Asistente de voz modular** (`VoiceAnnouncer`): selección de conductor al encender/despertar, saludo por voz con hora, clima, estado del vehículo y *autoplay* automático de su fuente musical al finalizar.
+- **Asistente de voz modular** (`VoiceAnnouncer`): selección de conductor al encender/despertar, saludo por voz con hora, clima, estado del vehículo y *autoplay* automático de su fuente musical preferida.
 - **Calendario y reportes** (`CalendarDialog`, `MonthlyReportExporter`): notas diarias, feriados, *Pico y Placa* de Quito y exportación mensual de estadísticas en PNG (`1920x1080`).
-- **Nube y actualizaciones OTA** (`RemoteManager`, `ApkFileProvider`, `SettingsDialog`): sincronización de licencia, configuración remota, descarga de packs `.zip`, instalación OTA de nuevos APKs y tarjeta de soporte con QR directo a WhatsApp.
+- **Nube y actualizaciones OTA** (`RemoteManager`, `ApkFileProvider`, `SettingsDialog`): sincronización de licencia, configuración remota, descarga de packs `.zip`, instalación OTA de nuevos APKs y gestión avanzada desde ajustes.
+
+## Releases
+
+Descarga la última versión publicada:
+
+- **[GreSoft Launcher v9.3 — APK](https://github.com/GregoryDev08/GreSoftLauncher/releases/download/v9.3/GreSoftLauncher.apk)**
+- [Ver release y notas de la versión](https://github.com/GregoryDev08/GreSoftLauncher/releases/tag/v9.3)
+- [Ver todos los releases](https://github.com/GregoryDev08/GreSoftLauncher/releases)
 
 ## Compilar
 
