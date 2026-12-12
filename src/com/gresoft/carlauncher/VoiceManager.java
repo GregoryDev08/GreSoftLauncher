@@ -128,16 +128,45 @@ final class VoiceManager {
             File root = voicesRoot(app);
             if (!root.isDirectory() && !root.mkdirs()) return;
 
+            // Una extraccion interrumpida deja archivos a medias que cierran la app al leerlos: se marca como
+            // completa solo al terminar y, si falta la marca, se vuelve a extraer desde cero.
             File espeak = sharedEspeakDir(app);
-            if (!new File(espeak, "phontab").isFile()) {
+            File espeakOk = new File(root, ".espeak_ok");
+            if (!new File(espeak, "phontab").isFile() || !espeakOk.isFile()) {
+                deleteRecursive(espeak);
                 extractAssetZip(app.getAssets(), "voices/espeak-ng-data.zip", root);
+                markDone(espeakOk);
             }
 
             for (VoiceInfo v : CATALOG) {
                 if (!v.bundled) continue;
                 File vDir = voiceDir(app, v.id);
-                if (findOnnx(vDir) != null && new File(vDir, "tokens.txt").isFile()) continue;
+                File ok = new File(vDir, ".complete");
+                if (ok.isFile() && findOnnx(vDir) != null && new File(vDir, "tokens.txt").isFile()) continue;
+                deleteRecursive(vDir);
                 copyAssetDir(app.getAssets(), "voices/" + v.id, vDir);
+                if (findOnnx(vDir) != null) markDone(ok);
+            }
+        }
+    }
+
+    private static void markDone(File f) {
+        try {
+            if (f.getParentFile() != null) //noinspection ResultOfMethodCallIgnored
+                f.getParentFile().mkdirs();
+            //noinspection ResultOfMethodCallIgnored
+            f.createNewFile();
+        } catch (IOException ignored) {
+        }
+    }
+
+    /** Borra la voz incluida para que se extraiga de nuevo en el proximo uso. */
+    static void invalidateBundled(Context c) {
+        synchronized (EXTRACT_LOCK) {
+            Context app = c.getApplicationContext();
+            new File(voicesRoot(app), ".espeak_ok").delete();
+            for (VoiceInfo v : CATALOG) {
+                if (v.bundled) new File(voiceDir(app, v.id), ".complete").delete();
             }
         }
     }

@@ -104,7 +104,7 @@ if [ ! -f "$OSM_JAR" ]; then
 fi
 
 # ---------- Sherpa-ONNX + Piper VITS (TTS neural offline) ----------
-SHERPA_VERSION=2.0.3
+SHERPA_VERSION=1.12.40
 SHERPA_AAR=libs/sherpa-onnx-$SHERPA_VERSION.aar
 SHERPA_JAR=libs/sherpa-onnx-classes-$SHERPA_VERSION.jar
 if [ ! -f "$SHERPA_AAR" ]; then
@@ -213,7 +213,9 @@ fi
     -classpath "$CP_JAR$CP_LIBS" -d build/classes \
     $(find src build/gen -name '*.java')
 
-"$BT/d8$BAT" --min-api $MIN_SDK --lib "$JAR" --output build/dex $(find build/classes -name '*.class') $D8_LIBS
+# Las clases se empaquetan en un jar: la lista completa excede el largo maximo de linea de comandos en Windows
+(cd build/classes && "$JDK/jar$EXE" cf ../classes.jar .)
+"$BT/d8$BAT" --min-api $MIN_SDK --lib "$JAR" --output build/dex build/classes.jar $D8_LIBS
 
 (cd build/dex && "$JDK/jar$EXE" uf ../unsigned.apk classes.dex)
 
