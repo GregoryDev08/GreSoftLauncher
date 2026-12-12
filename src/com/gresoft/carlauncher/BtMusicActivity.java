@@ -160,6 +160,7 @@ public class BtMusicActivity extends DashActivity implements NowPlaying.Listener
         controls.addView(play, size(88, 88));
         controls.addView(round(R.drawable.ic_next, 0xAA312E81, 0xAA1E1B4B, 19, v -> music.skip(BT, true)),
                 size(66, 66));
+        controls.addView(new VolumeDial(this, PINK), size(78, 78)); // perilla de volumen
         center.addView(controls, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout extra = new LinearLayout(this);

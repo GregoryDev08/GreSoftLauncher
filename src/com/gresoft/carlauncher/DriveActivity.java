@@ -31,7 +31,11 @@ public class DriveActivity extends DashActivity implements LocationListener {
         page.addView(row, new LinearLayout.LayoutParams(-1, 0, 1f));
 
         gauge = new SpeedGauge(this, CYAN);
-        row.addView(gauge, new LinearLayout.LayoutParams(0, -1, 1f));
+        FrameLayout gaugeHost = new FrameLayout(this);
+        gaugeHost.addView(gauge, new FrameLayout.LayoutParams(-1, -1));
+        VolumeDial dial = new VolumeDial(this, CYAN);
+        gaugeHost.addView(dial, new FrameLayout.LayoutParams(px(96), px(96), android.view.Gravity.BOTTOM | android.view.Gravity.END));
+        row.addView(gaugeHost, new LinearLayout.LayoutParams(0, -1, 1f));
 
         FrameLayout mapHost = new FrameLayout(this);
         mapHost.setBackground(gradient(0x88111033, 0x55070716, 22));
@@ -45,14 +49,30 @@ public class DriveActivity extends DashActivity implements LocationListener {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, 1.25f);
         lp.leftMargin = px(8);
         row.addView(mapHost, lp);
-        mapHost.setTag("drive");
-        map = new MiniMap(this, mapHost);
+        map = new MiniMap(this, mapHost, false); // mapa tactil: arrastrar, pellizcar y centrar
+        if (map.view() != null) {
+            map.view().setOnTouchListener((v, e) -> {
+                if (e.getActionMasked() == MotionEvent.ACTION_MOVE) map.setFollow(false);
+                v.getParent().requestDisallowInterceptTouchEvent(true);
+                return false;
+            });
+        }
+        LinearLayout tools = new LinearLayout(this);
+        tools.setOrientation(LinearLayout.VERTICAL);
+        tools.addView(roundText("◎", () -> {
+            map.setFollow(true);
+            map.recenter();
+        }));
+        tools.addView(roundText("+", () -> map.zoomStep(1)));
+        tools.addView(roundText("−", () -> map.zoomStep(-1)));
+        mapHost.addView(tools, new FrameLayout.LayoutParams(-2, -2, android.view.Gravity.END | android.view.Gravity.CENTER_VERTICAL));
 
         lm = (LocationManager) getSystemService(Context.LOCATION_SERVICE);
         swipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onFling(MotionEvent a, MotionEvent e, float vx, float vy) {
-                if (a != null && e != null && e.getX() - a.getX() > px(120)
+                // solo desde la zona del velocimetro: sobre el mapa, arrastrar mueve el mapa
+                if (a != null && e != null && a.getX() < gauge.getWidth() && e.getX() - a.getX() > px(120)
                         && Math.abs(e.getX() - a.getX()) > 2 * Math.abs(e.getY() - a.getY())) {
                     finish();
                     return true;
@@ -60,6 +80,18 @@ public class DriveActivity extends DashActivity implements LocationListener {
                 return false;
             }
         });
+    }
+
+    private android.widget.TextView roundText(String sym, final Runnable action) {
+        android.widget.TextView t = text(22, true, android.graphics.Color.WHITE);
+        t.setGravity(android.view.Gravity.CENTER);
+        t.setBackground(gradient(0xCC312E81, 0xCC101028, 26));
+        t.setOnClickListener(v -> action.run());
+        t.setText(sym);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(px(52), px(52));
+        lp.setMargins(px(6), px(5), px(6), px(5));
+        t.setLayoutParams(lp);
+        return t;
     }
 
     @Override
