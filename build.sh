@@ -15,7 +15,7 @@
 set -e
 cd "$(dirname "$0")"
 
-MIN_SDK=25
+MIN_SDK=21
 TARGET_SDK=28
 APK_NAME=GreSoftLauncher.apk
 
@@ -195,6 +195,9 @@ ASSET_ARGS=""
 if [ -d assets ]; then
     rm -rf build/assets-pkg
     cp -r assets build/assets-pkg
+    # Las voces Piper (~50 MB) ya no viajan dentro del APK: se descargan desde Ajustes o el aviso del inicio.
+    # FULL_VOICES=1 sh build.sh genera el APK grande con las dos voces incluidas (uso sin internet).
+    if [ "$FULL_VOICES" != "1" ]; then rm -rf build/assets-pkg/voices; fi
     for t in build/assets-pkg/mapsforge/*.xml; do
         if [ -f "$t" ]; then
             sed 's#"jar:#"assets:#g' "$t" > "$t.tmp" && mv "$t.tmp" "$t"

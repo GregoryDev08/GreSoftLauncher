@@ -68,9 +68,9 @@ final class VoiceManager {
 
     static final VoiceInfo[] CATALOG = {
             new VoiceInfo(LauncherPrefs.DEFAULT_VOICE_ID, "Claude (Femenina · LatAm)",
-                    "Voz femenina incluida por defecto (es-MX)", true, 18),
+                    "Recomendada · femenina, español de México", false, 21),
             new VoiceInfo(LauncherPrefs.ALT_VOICE_ID, "Aldo (Masculina · LatAm)",
-                    "Voz masculina incluida por defecto (es-MX)", true, 18),
+                    "Masculina, español de México", false, 21),
             new VoiceInfo("vits-piper-es_AR-daniela-high-int8", "Daniela (Femenina · Argentina)",
                     "Español rioplatense alta calidad", false, 35),
             new VoiceInfo("vits-piper-es_ES-davefx-medium-int8", "David (Masculina · España)",
@@ -125,6 +125,14 @@ final class VoiceManager {
     static void ensureBundledVoices(Context c) {
         synchronized (EXTRACT_LOCK) {
             Context app = c.getApplicationContext();
+            final java.util.List<String> inApk;
+            try {
+                String[] names = app.getAssets().list("voices");
+                if (names == null || names.length == 0) return; // APK ligero: las voces se descargan
+                inApk = java.util.Arrays.asList(names);
+            } catch (IOException e) {
+                return;
+            }
             File root = voicesRoot(app);
             if (!root.isDirectory() && !root.mkdirs()) return;
 
@@ -139,7 +147,7 @@ final class VoiceManager {
             }
 
             for (VoiceInfo v : CATALOG) {
-                if (!v.bundled) continue;
+                if (!inApk.contains(v.id)) continue;
                 File vDir = voiceDir(app, v.id);
                 File ok = new File(vDir, ".complete");
                 if (ok.isFile() && findOnnx(vDir) != null && new File(vDir, "tokens.txt").isFile()) continue;

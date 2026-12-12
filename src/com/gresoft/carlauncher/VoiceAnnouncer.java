@@ -78,8 +78,14 @@ final class VoiceAnnouncer {
     void speak(final String text, final String voiceId, final float speed, final Runnable onComplete) {
         stop();
         this.onComplete = onComplete;
-        if (text == null || text.trim().isEmpty() || TtsClient.get(ctx).disabled()) {
+        if (text == null || text.trim().isEmpty()) {
             finish();
+            return;
+        }
+        // Orden: voz GreSoft descargada (recomendada) -> voz del sistema -> solo texto.
+        boolean gresoft = !TtsClient.get(ctx).disabled() && VoiceManager.isInstalled(ctx, voiceId);
+        if (!gresoft) {
+            SystemTts.get(ctx).speak(text, speed, () -> main.post(this::finish));
             return;
         }
         active = true;
@@ -135,19 +141,18 @@ final class VoiceAnnouncer {
                 sampleRate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT);
         int bufSize = Math.max(minBuf, Math.min(pcm.length * 2, sampleRate * 2));
 
-        AudioTrack track = new AudioTrack.Builder()
-                .setAudioAttributes(new AudioAttributes.Builder()
+        // Constructor de la API 21 (AudioTrack.Builder pide Android 6): asi funciona tambien en radios con Android 5.
+        AudioTrack track = new AudioTrack(
+                new AudioAttributes.Builder()
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build())
-                .setAudioFormat(new AudioFormat.Builder()
+                        .build(),
+                new AudioFormat.Builder()
                         .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                         .setSampleRate(sampleRate)
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                        .build())
-                .setBufferSizeInBytes(bufSize)
-                .setTransferMode(AudioTrack.MODE_STREAM)
-                .build();
+                        .build(),
+                bufSize, AudioTrack.MODE_STREAM, AudioManager.AUDIO_SESSION_ID_GENERATE);
 
         synchronized (this) {
             if (gen != generation) {
@@ -157,6 +162,14 @@ final class VoiceAnnouncer {
             activeTrack = track;
         }
 
+        // Como StradaOS: se pide el audio (bajando la musica) y se deja un silencio al final; en varias radios chinas
+        // el sonido se corta al terminar y se comia el final de la frase.
+        final android.media.AudioManager audio = (android.media.AudioManager) ctx.getSystemService(Context.AUDIO_SERVICE);
+        final android.media.AudioManager.OnAudioFocusChangeListener focus = f -> { };
+        try {
+            audio.requestAudioFocus(focus, android.media.AudioManager.STREAM_MUSIC,
+                    android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
+        } catch (RuntimeException ignored) { }
         try {
             track.play();
             int offset = 0;
@@ -165,6 +178,9 @@ final class VoiceAnnouncer {
                 int written = track.write(pcm, offset, chunk);
                 if (written <= 0) break;
                 offset += written;
+            }
+            if (gen == generation && active) {
+                track.write(new short[sampleRate * 7 / 10], 0, sampleRate * 7 / 10); // silencio final
             }
             if (gen == generation && active) {
                 // Esperar drenado final del buffer antes de pasar a autoplay
@@ -185,6 +201,9 @@ final class VoiceAnnouncer {
             try {
                 track.release();
             } catch (Exception ignored) { }
+            try {
+                audio.abandonAudioFocus(focus);
+            } catch (RuntimeException ignored) { }
         }
     }
 
