@@ -1,0 +1,39 @@
+# Al publicar un release en GitHub avisa a la hoja de Google Sheets (Apps Script) para que todos los launchers
+# vean la version nueva. Necesita dos "secrets" en el repo (Settings -> Secrets and variables -> Actions):
+#   SHEETS_WEBHOOK_URL    URL de la aplicacion web de Apps Script (termina en /exec)
+#   SHEETS_WEBHOOK_TOKEN  clave compartida con el script (para que nadie mas pueda publicar versiones)
+name: Avisar release a Google Sheets
+
+on:
+  release:
+    types: [published]
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.release.tag_name }}
+
+      - name: Enviar version a la hoja
+        env:
+          URL: ${{ secrets.SHEETS_WEBHOOK_URL }}
+          TOKEN: ${{ secrets.SHEETS_WEBHOOK_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+          BODY: ${{ github.event.release.body }}
+          ASSETS: ${{ toJson(github.event.release.assets) }}
+          PRE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          CODE=$(grep -o 'android:versionCode="[0-9]*"' AndroidManifest.xml | grep -o '[0-9]*')
+          NAME=$(grep -o 'android:versionName="[^"]*"' AndroidManifest.xml | sed 's/.*="\(.*\)"/\1/')
+          APK=$(echo "$ASSETS" | jq -r '[.[] | select(.name | endswith(".apk"))][0].browser_download_url')
+          SIZE=$(echo "$ASSETS" | jq -r '[.[] | select(.name | endswith(".apk"))][0].size')
+          if [ -z "$APK" ] || [ "$APK" = "null" ]; then echo "El release no trae un .apk"; exit 1; fi
+          jq -n --arg token "$TOKEN" --arg code "$CODE" --arg name "$NAME" --arg apk "$APK" \
+                --arg size "$SIZE" --arg notas "$BODY" --arg tag "$TAG" --arg pre "$PRE" \
+             '{action:"release", token:$token, version_code:($code|tonumber), version_name:$name,
+               apk_url:$apk, apk_size:($size|tonumber), notas:$notas, tag:$tag, prerelease:($pre=="true")}' > payload.json
+          curl -fsSL -X POST -H 'Content-Type: application/json' --data @payload.json "$URL"
+          echo "Hoja actualizada: v$NAME ($CODE)"
