@@ -7,6 +7,34 @@ package com.gresoft.carlauncher;
 final class ThemeConfig {
 
     static final String STYLE_CLASSIC = "gresoft_classic";
+    static final String STYLE_LUXURY = "luxury_oem_minimalist";
+    static final String STYLE_SPLIT = "split_drive_pro";
+    static final String STYLE_RETRO = "retro_80s_synthwave";
+    static final String STYLE_CYBER = "cyber_motorsport_hud";
+    static final String STYLE_BENTO = "bento_amoled_pure_black";
+    static final String STYLE_OVERLAND = "overland_tactical_4x4";
+    static final String STYLE_JDM = "jdm_midnight_street";
+
+    // Paleta "Split-Drive Pro 70/30": grafito oscuro, bordes #1E293B y acento cian #38BDF8.
+    static final int SPL_BG = 0xFF0B111A;
+    static final int SPL_CARD = 0xD9101826;
+    static final int SPL_BORDER = 0xFF1E293B;
+    static final int SPL_TEXT = 0xFFF1F5F9;
+    static final int SPL_MUTED = 0xFF94A3B8;
+    static final int SPL_ACCENT = 0xFF38BDF8;
+    static final int SPL_WARN = 0xFFF87171;
+
+    // Paleta "Luxury OEM Minimalist" (diurna, perlada): fondo, tarjetas de cristal esmerilado, texto y acento.
+    static final int LUX_BG_TOP = 0xFFF5F8FB;
+    static final int LUX_BG = 0xFFEEF2F6;
+    static final int LUX_BG_BOTTOM = 0xFFE4EBF2;
+    static final int LUX_CARD = 0xDCFFFFFF;
+    static final int LUX_BORDER = 0xFFD5DEE8;
+    static final int LUX_TEXT = 0xFF0F172A;
+    static final int LUX_MUTED = 0xFF64748B;
+    static final int LUX_ACCENT = 0xFF0284C7;
+    static final int LUX_OK = 0xFF16A34A;
+    static final int LUX_WARN = 0xFFDC2626;
 
     static final class StyleInfo {
         final String id;
@@ -22,7 +50,21 @@ final class ThemeConfig {
 
     static final StyleInfo[] AVAILABLE_STYLES = {
             new StyleInfo(STYLE_CLASSIC, "GreSoft Automotive (Clásico)",
-                    "Panel automotriz proporcional con reloj, minimapa, onda musical y diales neon.")
+                    "Panel automotriz proporcional con reloj, minimapa, onda musical y diales neon."),
+            new StyleInfo(STYLE_LUXURY, "Luxury OEM Minimalist",
+                    "Estilo claro perlado tipo Porsche / Mercedes: dock lateral, estado del vehículo y tarjetas Bento."),
+            new StyleInfo(STYLE_SPLIT, "Split-Drive Pro 70/30",
+                    "Modo oscuro grafito: mapa grande a la izquierda y columna de telemetría, multimedia y accesos a la derecha."),
+            new StyleInfo(STYLE_RETRO, "Retro 80s Synthwave",
+                    "Tablero digital ochentero: display de 7 segmentos, espectro de audio, cassette y teclas con LED neón."),
+            new StyleInfo(STYLE_CYBER, "Cyber-Motorsport HUD",
+                    "Cabina de competición: barra LED de velocidad GPS, HUD central, hexágonos de telemetría real e interruptores."),
+            new StyleInfo(STYLE_BENTO, "Bento AMOLED Pure Black",
+                    "Negro puro para la noche: tarjetas modulares con borde luminoso esmeralda y azul, sin fondos de paisaje."),
+            new StyleInfo(STYLE_OVERLAND, "Overland Tactical 4x4",
+                    "Estilo todoterreno negro mate y naranja: altitud, brújula y coordenadas GPS, odometría y combustible."),
+            new StyleInfo(STYLE_JDM, "JDM Midnight Street",
+                    "Autopista nocturna japonesa con 3 relojes analógicos estilo Defi: velocidad, combustible y rendimiento.")
     };
 
     final String styleId;
@@ -91,6 +133,39 @@ final class ThemeConfig {
             if (s.id.equals(id)) return s;
         }
         return AVAILABLE_STYLES[0];
+    }
+
+    boolean isRetro() {
+        return STYLE_RETRO.equals(styleId);
+    }
+
+    /** Estilos que toman prestado el mapa de la pantalla clasica. */
+    boolean isJdm() {
+        return STYLE_JDM.equals(styleId);
+    }
+
+    boolean isOverland() {
+        return STYLE_OVERLAND.equals(styleId);
+    }
+
+    boolean isBento() {
+        return STYLE_BENTO.equals(styleId);
+    }
+
+    boolean isCyber() {
+        return STYLE_CYBER.equals(styleId);
+    }
+
+    boolean usesDarkMap() {
+        return isSplit() || isRetro() || isCyber() || isBento() || isOverland() || isJdm();
+    }
+
+    boolean isSplit() {
+        return STYLE_SPLIT.equals(styleId);
+    }
+
+    boolean isLuxury() {
+        return STYLE_LUXURY.equals(styleId);
     }
 
     int primaryText(boolean night) {

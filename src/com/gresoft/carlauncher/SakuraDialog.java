@@ -37,6 +37,14 @@ final class SakuraDialog {
     final LinearLayout content;
     private final float density;
 
+    private View closeView;
+
+    /** Para cuadros obligatorios: sin boton (X) ni cierre con Atras. */
+    void mandatory() {
+        closeView.setVisibility(View.GONE);
+        dialog.setCancelable(false);
+    }
+
     SakuraDialog(Activity a, String title, float widthFraction) {
         act = a;
         DisplayMetrics dm = a.getResources().getDisplayMetrics();
@@ -46,13 +54,13 @@ final class SakuraDialog {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         FrameLayout root = new FrameLayout(a);
-        root.setBackground(pill(PANEL, PINK, px(26), px(3)));
+        root.setBackground(UiPalette.dialogBackground(px(26), density));
 
         // Flor grande detras del contenido (esquina inferior izquierda)
         FrameLayout.LayoutParams lpBottom = new FrameLayout.LayoutParams(px(96), px(96),
                 Gravity.BOTTOM | Gravity.START);
         lpBottom.setMargins(px(8), 0, 0, px(6));
-        root.addView(flower(0.45f, -15f), lpBottom);
+        if (UiPalette.sakura) root.addView(flower(0.45f, -15f), lpBottom);
 
         content = new LinearLayout(a);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -67,13 +75,14 @@ final class SakuraDialog {
         FrameLayout.LayoutParams lpTop = new FrameLayout.LayoutParams(px(60), px(60),
                 Gravity.TOP | Gravity.END);
         lpTop.setMargins(0, px(10), px(72), 0);
-        root.addView(flower(0.95f, 20f), lpTop);
+        if (UiPalette.sakura) root.addView(flower(0.95f, 20f), lpTop);
 
         // Boton (X) de cierre, siempre visible en la esquina superior derecha
         FrameLayout.LayoutParams lpClose = new FrameLayout.LayoutParams(px(48), px(48),
                 Gravity.TOP | Gravity.END);
         lpClose.setMargins(0, px(12), px(14), 0);
-        root.addView(closeButton(a, dialog), lpClose);
+        closeView = closeButton(a, dialog);
+        root.addView(closeView, lpClose);
 
         dialog.setContentView(root);
         Window w = dialog.getWindow();
@@ -87,6 +96,13 @@ final class SakuraDialog {
         TextView t = text(title, 26, true);
         t.setPadding(0, 0, px(136), px(12));
         content.addView(t);
+        if (!UiPalette.sakura) {
+            View bar = new View(a);
+            bar.setBackground(pill(UiPalette.accent, 0x00000000, px(3), 0));
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(px(72), px(4));
+            bl.setMargins(0, 0, 0, px(10));
+            content.addView(bar, bl);
+        }
     }
 
     // ---------- Construccion ----------
@@ -102,8 +118,8 @@ final class SakuraDialog {
         x.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
         GradientDrawable g = new GradientDrawable();
         g.setShape(GradientDrawable.OVAL);
-        g.setColor(0xAA100B24);
-        g.setStroke(Math.round(2.5f * density), PINK);
+        g.setColor(0xAA000000);
+        g.setStroke(Math.round(2.5f * density), UiPalette.accent);
         x.setBackground(g);
         x.setClickable(true);
         x.setOnClickListener(v -> d.dismiss());
@@ -151,7 +167,7 @@ final class SakuraDialog {
         e.setSingleLine(true);
         e.setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI); // sin teclado a pantalla completa
         e.setPadding(px(14), px(10), px(14), px(10));
-        e.setBackground(pill(0x44000000, PINK, px(14), px(2)));
+        e.setBackground(pill(0x44000000, UiPalette.accent, px(14), px(2)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(0, px(4), 0, px(8));

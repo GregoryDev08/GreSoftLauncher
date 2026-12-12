@@ -19,3 +19,6 @@ keys/
 # Entorno local
 .vscode/
 .idea/
+
+# Modelos de voz antiguos usados solo para generar los paquetes (pesan ~50 MB)
+models_src/
