@@ -22,8 +22,35 @@ public class GreSoftApp extends Application implements Application.ActivityLifec
     public void onCreate() {
         super.onCreate();
         if (!isMainProcess()) return; // el proceso de voz (:tts) no dibuja nada
+        installCrashLog();
         registerActivityLifecycleCallbacks(this);
         handler.postDelayed(update, 4000);
+    }
+
+    /**
+     * Guarda los cierres inesperados en fallos.txt (carpeta de la app en el almacenamiento, hasta 64 KB) para poder
+     * diagnosticar radios que no tenemos. Despues deja que Android siga con su manejo normal.
+     */
+    private void installCrashLog() {
+        final Thread.UncaughtExceptionHandler prev = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((t, e) -> {
+            try {
+                java.io.File dir = getExternalFilesDir(null);
+                if (dir == null) dir = getFilesDir();
+                java.io.File f = new java.io.File(dir, "fallos.txt");
+                if (f.length() > 64 * 1024) //noinspection ResultOfMethodCallIgnored
+                    f.delete();
+                java.io.StringWriter sw = new java.io.StringWriter();
+                e.printStackTrace(new java.io.PrintWriter(sw));
+                try (java.io.FileWriter w = new java.io.FileWriter(f, true)) {
+                    w.write("== " + new java.util.Date() + " · " + android.os.Build.MANUFACTURER + " "
+                            + android.os.Build.MODEL + " · Android " + android.os.Build.VERSION.RELEASE
+                            + " · hilo " + t.getName() + "\n" + sw + "\n");
+                }
+            } catch (Throwable ignored) {
+            }
+            if (prev != null) prev.uncaughtException(t, e);
+        });
     }
 
     private boolean isMainProcess() {
