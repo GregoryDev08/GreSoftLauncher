@@ -35,7 +35,8 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * Minimapa en vivo (osmdroid + Mapsforge) 100% OFFLINE: nunca descarga teselas por Wi-Fi/datos.
+ * Mapa en vivo (osmdroid). Usa ecuador.map (Mapsforge, sin internet) y, si no existe y el usuario lo permite,
+ * teselas de OpenStreetMap en linea. Sirve de minimapa en el inicio y de base para la pantalla de mapa.
  */
 final class MiniMap {
 
@@ -58,9 +59,29 @@ final class MiniMap {
     private boolean offline;
     private long failedStamp = -1;
     private double zoom = ZOOM_MID;
+    private double zoomAdj;      // ajuste manual (botones + / -) sobre el zoom automatico por velocidad
+    private Location lastLoc;
+
+    private final boolean mini;
+    private boolean follow = true;
+    private boolean online;
+    private RouteOverlay routeOverlay;
+    private final NavState.Listener navListener = this::showNavigation;
 
     MiniMap(Context c, FrameLayout container) {
+        this(c, container, true);
+    }
+
+    /** mini = false: mapa tactil para la pantalla completa (la ruta la dibuja quien lo usa). */
+    MiniMap(Context c, FrameLayout container, boolean mini) {
+        this.mini = mini;
         ctx = c.getApplicationContext();
+        // Con Waze o Google Maps como navegador no se carga el mapa propio (ahorra memoria): se muestra la
+        // tarjeta con la maniobra y el tiempo restante que publica esa app.
+        if (mini && WazeCard.enabled(ctx)) {
+            WazeCard.attach(c, container, mini && container.getTag() == null ? 56 : 12);
+            return;
+        }
         try {
             org.osmdroid.config.IConfigurationProvider cfg = Configuration.getInstance();
             cfg.setUserAgentValue(ctx.getPackageName());
@@ -75,7 +96,9 @@ final class MiniMap {
 
             map = new MapView(c);
             map.setUseDataConnection(false);
-            map.setMultiTouchControls(false);
+            map.setMultiTouchControls(!mini);
+            // El mapa se mueve entre el diseno clasico y los temas: sin esto osmdroid lo destruye al sacarlo
+            map.setDestroyMode(false);
             map.setTilesScaledToDpi(true);
             map.setHorizontalMapRepetitionEnabled(false);
             map.setVerticalMapRepetitionEnabled(false);
@@ -97,6 +120,11 @@ final class MiniMap {
                     Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
             container.addView(statusBadge, badgeLp);
 
+            if (mini) {
+                routeOverlay = new RouteOverlay(NavState.get(ctx), c.getResources().getDisplayMetrics().density, false);
+                map.getOverlays().add(routeOverlay);
+                NavState.get(ctx).addListener(navListener);
+            }
             applySource();
         } catch (Throwable t) {
             Log.e(TAG, "osmdroid no se pudo iniciar", t);
@@ -144,7 +172,7 @@ final class MiniMap {
     }
 
     private File findMapFile() {
-        String why = "ecuador.map no encontrado en /sdcard/osmdroid/";
+        String why = "Sin mapa offline (copia ecuador.map en /sdcard/osmdroid/)";
         for (File f : candidateFiles()) {
             try {
                 if (!f.exists()) continue;
@@ -160,9 +188,11 @@ final class MiniMap {
             }
         }
         if (!offline && failedStamp == -1) Log.w(TAG, "Mapa offline no disponible: " + why);
-        showStatus(why);
+        missingReason = why;
         return null;
     }
+
+    private String missingReason = "";
 
     private void showStatus(String msg) {
         if (statusBadge == null) return;
@@ -174,13 +204,61 @@ final class MiniMap {
         if (statusBadge != null) statusBadge.setVisibility(View.GONE);
     }
 
+    MapView view() {
+        return map;
+    }
+
+    boolean following() {
+        return follow;
+    }
+
+    void setFollow(boolean on) {
+        follow = on;
+    }
+
+    void northUp() {
+        if (map != null) map.setMapOrientation(0f);
+    }
+
+    /** Con una ruta activa, el minimapa muestra la distancia y el tiempo que faltan. */
+    private void showNavigation() {
+        if (map == null) return;
+        NavState nav = NavState.get(ctx);
+        if (nav.destination() != null) {
+            String step = nav.instruction();
+            showStatus(step.isEmpty() ? nav.summary() : step);
+        } else {
+            hideStatus();
+            applySource();
+        }
+        map.invalidate();
+    }
+
     private void applySource() {
         if (map == null) return;
-        map.setUseDataConnection(false);
         File f = findMapFile();
+        if (f == null) {
+            boolean allowed = new LauncherPrefs(ctx).onlineMap();
+            map.setUseDataConnection(allowed);
+            if (allowed) {
+                if (!online) {
+                    map.setTileSource(org.osmdroid.tileprovider.tilesource.TileSourceFactory.MAPNIK);
+                    online = true;
+                    applyFilter();
+                }
+            }
+            if (mini && NavState.get(ctx).destination() != null) {
+                showStatus(NavState.get(ctx).summary());
+            } else if (allowed) {
+                hideStatus();
+            } else {
+                showStatus(missingReason);
+            }
+        }
         if (f != null) {
             long stamp = f.lastModified() + f.length();
             if (offline || stamp == failedStamp) return;
+            map.setUseDataConnection(false);
             if (useMapsforge(f)) {
                 offline = true;
                 hideStatus();
@@ -323,12 +401,15 @@ final class MiniMap {
     void onLocation(Location l) {
         if (map == null || l == null) return;
         try {
+            if (mini) NavState.get(ctx).onLocation(l);
+            if (!follow) return;
             map.getController().setCenter(new GeoPoint(l.getLatitude(), l.getLongitude()));
             if (l.hasBearing() && l.hasSpeed() && l.getSpeed() > MIN_BEARING_SPEED) {
                 map.setMapOrientation(-l.getBearing());
             }
             float kmh = l.hasSpeed() ? l.getSpeed() * 3.6f : 0f;
-            double z = kmh < 25f ? ZOOM_SLOW : kmh < 65f ? ZOOM_MID : ZOOM_FAST;
+            lastLoc = l;
+            double z = (kmh < 25f ? ZOOM_SLOW : kmh < 65f ? ZOOM_MID : ZOOM_FAST) + zoomAdj;
             if (z != zoom) {
                 zoom = z;
                 map.getController().setZoom(zoom);
@@ -338,9 +419,37 @@ final class MiniMap {
         }
     }
 
+    /** Boton + / - del tema Split-Drive: cambia el zoom en pasos de 0.5 (entre -3 y +2 del automatico). */
+    void zoomStep(int dir) {
+        if (map == null) return;
+        zoomAdj = Math.max(-3.0, Math.min(2.0, zoomAdj + dir * 0.5));
+        zoom = Math.max(3.0, Math.min(19.0, zoom + dir * 0.5));
+        try {
+            map.getController().setZoom(zoom);
+        } catch (Throwable t) {
+            Log.e(TAG, "zoomStep", t);
+        }
+    }
+
+    /** Brujula/centrado: norte arriba, zoom automatico y centrado en la ultima posicion. */
+    void recenter() {
+        if (map == null) return;
+        zoomAdj = 0;
+        try {
+            map.setMapOrientation(0f);
+            if (lastLoc != null) {
+                map.getController().setCenter(new GeoPoint(lastLoc.getLatitude(), lastLoc.getLongitude()));
+                onLocation(lastLoc);
+            }
+        } catch (Throwable t) {
+            Log.e(TAG, "recenter", t);
+        }
+    }
+
     void reloadSource() {
         failedStamp = -1;
         applySource();
+        if (map != null) map.invalidate();
     }
 
     void onResume() {
@@ -354,6 +463,7 @@ final class MiniMap {
     }
 
     void onDestroy() {
+        NavState.get(ctx).removeListener(navListener);
         if (map != null) {
             try {
                 map.onDetach();
