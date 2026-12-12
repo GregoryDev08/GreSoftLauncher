@@ -161,7 +161,8 @@ final class RemoteManager {
                 int ver = currentVersionCode(app);
                 String base = prefs.remoteUrl();
                 String sep = base.contains("?") ? "&" : "?";
-                String fullUrl = base + sep + "id=" + URLEncoder.encode(id, "UTF-8") + "&v=" + ver;
+                String fullUrl = base + sep + "id=" + URLEncoder.encode(id, "UTF-8") + "&v=" + ver
+                        + "&vn=" + URLEncoder.encode(currentVersionName(app), "UTF-8");
 
                 String body = httpGetString(fullUrl, 15000);
                 JSONObject root = new JSONObject(body);
@@ -252,6 +253,7 @@ final class RemoteManager {
                     if (refreshTheme && !activity.isFinishing()) {
                         activity.reloadPackAndTheme();
                     }
+                    activity.refreshBanner();
                     if (cb != null) cb.onComplete(true, summary);
                 });
             } catch (Exception e) {

@@ -619,6 +619,35 @@ final class SettingsDialog {
         }
         paintNav.run();
 
+        // Mapa vectorial sin internet (se ve mucho mejor y no gasta datos)
+        LinearLayout cm = card("Mapa sin internet",
+                "Descarga el mapa de Ecuador (130 MB, OpenStreetMap) y úsalo sin conexión, con calles y nombres nítidos.");
+        LinearLayout rm = row(cm);
+        final Button mapBtn = pillBtn(MapDownloader.get(a).installed() ? "Mapa instalado ✓" : "Descargar mapa de Ecuador", GREEN, null);
+        addWeighted(rm, mapBtn);
+        final TextView mapMsg = txt("", 13, false, 0xCCFFFFFF);
+        cm.addView(mapMsg);
+        final MapDownloader dl = MapDownloader.get(a);
+        dl.setListener((done, total, msg, finished) -> {
+            if (dl.running()) {
+                mapMsg.setText(total > 0 ? "Descargando… " + (done * 100 / total) + " % (" + (done >> 20) + " de " + (total >> 20) + " MB)"
+                        : "Descargando… " + (done >> 20) + " MB");
+            } else {
+                mapMsg.setText(msg);
+                if (dl.installed()) {
+                    mapBtn.setText("Mapa instalado ✓");
+                    if (finished) a.refreshHome();
+                }
+            }
+        });
+        mapBtn.setOnClickListener(v -> {
+            if (dl.running()) {
+                dl.cancel();
+            } else if (!dl.installed()) {
+                dl.start();
+            }
+        });
+
         // Reproductor flotante sobre otras apps (Waze, Maps...)
         LinearLayout cf = card("Reproductor flotante",
                 "Burbuja con la música encima de Waze, Maps u otras apps. Arrástrala; tócala para abrir los controles.");
@@ -641,6 +670,25 @@ final class SettingsDialog {
             paintFloating.run();
         });
         paintFloating.run();
+
+        // Abrir GreSoft al encender (radios que salen del reposo sin mostrar el inicio)
+        LinearLayout cb = card("Abrir GreSoft al encender",
+                "Algunas radios, al encender, regresan a la última app. Actívalo para que siempre aparezca el inicio.");
+        LinearLayout rb = row(cb);
+        final Button bOn = pillBtn("Activado", GREEN, null);
+        final Button bOff = pillBtn("Desactivado", GREEN, null);
+        addWeighted(rb, bOn);
+        addWeighted(rb, bOff);
+        final android.content.SharedPreferences bootPrefs =
+                a.getSharedPreferences("launcher_prefs_boot", android.content.Context.MODE_PRIVATE);
+        final Runnable paintBoot = () -> {
+            boolean on = bootPrefs.getBoolean(BootReceiver.PREF, false);
+            setBtnSelected(bOn, on, GREEN);
+            setBtnSelected(bOff, !on, GREEN);
+        };
+        bOn.setOnClickListener(v -> { bootPrefs.edit().putBoolean(BootReceiver.PREF, true).apply(); paintBoot.run(); });
+        bOff.setOnClickListener(v -> { bootPrefs.edit().putBoolean(BootReceiver.PREF, false).apply(); paintBoot.run(); });
+        paintBoot.run();
 
         // 5. Voz del Asistente (Sherpa-ONNX 100% Offline)
         addVoiceSection();

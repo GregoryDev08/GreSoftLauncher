@@ -105,6 +105,8 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     private LocationManager lm;
     private LightsMonitor lights;
     private MiniMap miniMap;
+    private CabinPage cabin;
+    private Banner banner;
     private ThemeOverlay overlay; // estilo alterno (Luxury / Split-Drive): capa que cubre la pantalla clasica
     private String overlayStyle;
     private int mapIdx, mapArrowIdx;
@@ -168,6 +170,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         setClicks();
 
         miniMap = new MiniMap(this, mapContainer);
+        cabin = CabinPage.attach(this, mapContainer, mapTouch);
 
         // Odometro: 184530 km la primera vez; luego solo suma incrementos relativos del servicio.
         if (!Odometer.isConfigured(this)) Odometer.setCurrentKm(this, LauncherPrefs.DEFAULT_ODOMETER);
@@ -416,6 +419,11 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     }
 
     /** Repinta todo tras cambiar nombres o accesos. */
+    void refreshBanner() {
+        if (banner == null) banner = new Banner(this);
+        banner.refresh();
+    }
+
     void refreshHome() {
         Shortcuts.refresh(this);
         if (overlay != null) overlay.refresh();
@@ -1181,6 +1189,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         lastSpeed = kmhValue;
         speed.setText(String.valueOf(kmhValue));
         if (overlay != null) overlay.setSpeed(kmhValue);
+        if (cabin != null) cabin.setSpeed(kmhValue);
         float f = Math.min(Math.max(kmhValue, 0f), MAX_SPEED_KMH) / MAX_SPEED_KMH;
         needle.animate().rotation(NEEDLE_MIN_DEG + f * (NEEDLE_MAX_DEG - NEEDLE_MIN_DEG)).setDuration(250).start();
     }
@@ -1415,6 +1424,8 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         miniMap.onResume();
         updateNavBadge();
         applyTheme();
+        if (banner == null) banner = new Banner(this);
+        banner.refresh();
         updateOdo();
         if (prefs.tutorialDone()) requestMissingPermissions(); // en la primera apertura, al cerrar el tutorial
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
