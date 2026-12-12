@@ -34,7 +34,10 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.util.Log;
 import android.util.TypedValue;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -71,6 +74,8 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
 
     private static final int REQ_LOCATION = 1;
     private static final int REQ_PICK_CAR_PHOTO = 2;
+    private static final int REQ_AUDIO = 3;
+    private boolean audioAsked;
 
     private static final long TICK_MS = 500;
     private static final long WEATHER_EVERY_MS = 30 * 60 * 1000;
@@ -100,6 +105,9 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     private LocationManager lm;
     private LightsMonitor lights;
     private MiniMap miniMap;
+    private ThemeOverlay overlay; // estilo alterno (Luxury / Split-Drive): capa que cubre la pantalla clasica
+    private String overlayStyle;
+    private int mapIdx, mapArrowIdx;
 
     // Vistas
     private View root, needle, carTouch, mapTouch, playerTouch, fuelTouch, navBadge;
@@ -150,6 +158,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         prefs = new LauncherPrefs(this);
         prefs.ensureDefaultShortcuts(this);
         themeCfg = ThemeConfig.forPrefs(prefs);
+        UiPalette.apply(themeCfg.styleId);
         VoiceAnnouncer.warmupAsync(this);
         lm = (LocationManager) getSystemService(LOCATION_SERVICE);
         nowPlaying = NowPlaying.get(this);
@@ -171,6 +180,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         lights = new LightsMonitor(this, on -> applyTheme());
         lights.start();
 
+        syncStyle();
         applyTheme();
         updateNavBadge();
         updateClock();
@@ -187,7 +197,17 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         registerReceiver(screenOnReceiver, new IntentFilter(Intent.ACTION_SCREEN_ON));
         if (!promptedThisProcess) {
             promptedThisProcess = true;
-            root.post(this::showDriverPrompt);
+            if (prefs.tutorialDone() && prefs.setupDone()) {
+                root.post(this::showDriverPrompt);
+            } else if (prefs.tutorialDone()) {
+                root.post(() -> SetupDialog.start(this, this::showDriverPrompt)); // instalacion previa sin nombres
+            } else {
+                // Primera instalacion: tutorial de bienvenida y despues el selector de conductor
+                root.post(() -> TutorialDialog.show(this, () -> SetupDialog.start(this, () -> {
+                    requestMissingPermissions();
+                    showDriverPrompt();
+                })));
+            }
         }
     }
 
@@ -198,9 +218,18 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         bg = (ImageView) findViewById(R.id.bg);
         car = (ImageView) findViewById(R.id.car);
         carTouch = findViewById(R.id.car_touch);
+        // El auto no debe invadir la tarjeta del reloj ni los accesos (variantes altas como la de Navidad)
+        car.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            v.setPivotX((r - l) * 0.46f);
+            v.setPivotY((b - t) * 0.80f);
+            v.setScaleX(0.8f);
+            v.setScaleY(0.8f);
+        });
         mapContainer = (FrameLayout) findViewById(R.id.map_container);
         mapArrow = (ImageView) findViewById(R.id.map_arrow);
         mapTouch = findViewById(R.id.map_touch);
+        mapIdx = ((ViewGroup) root).indexOfChild(mapContainer);
+        mapArrowIdx = ((ViewGroup) root).indexOfChild(mapArrow);
         navBadge = findViewById(R.id.nav_badge);
         navIcon = (ImageView) findViewById(R.id.nav_icon);
         navName = (TextView) findViewById(R.id.nav_name);
@@ -350,10 +379,18 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         bindShortcutButton(btnRadio, LauncherPrefs.SHORTCUT_RADIO, "Radio", null);
         bindShortcutButton(btnLocal, LauncherPrefs.SHORTCUT_LOCAL, "Música local", null);
         bindShortcutButton(btnBt, LauncherPrefs.SHORTCUT_BT, "Música Bluetooth", null);
+        View[] icons = {btnPhone, btnEq, btnRadio, btnLocal, btnBt};
+        String[] ids = {"lbl_phone", "lbl_eq", "lbl_radio", "lbl_local", "lbl_bt"};
+        String[] slots = {LauncherPrefs.SHORTCUT_PHONE, LauncherPrefs.SHORTCUT_EQ, LauncherPrefs.SHORTCUT_RADIO,
+                LauncherPrefs.SHORTCUT_LOCAL, LauncherPrefs.SHORTCUT_BT};
+        for (int i = 0; i < slots.length; i++) {
+            Shortcuts.bind(this, icons[i], slots[i]);
+            Shortcuts.bind(this, findViewById(idOf(ids[i])), slots[i]);
+        }
         btnApps.setOnClickListener(v -> HomeDialogs.showAppDrawer(this));
         btnSettings.setOnClickListener(v -> HomeDialogs.showSettings(this));
 
-        mapTouch.setOnClickListener(v -> openApp(prefs.shortcutTarget(LauncherPrefs.SHORTCUT_NAV)));
+        mapTouch.setOnClickListener(v -> openSlot(LauncherPrefs.SHORTCUT_NAV, "Navegación"));
         mapTouch.setOnLongClickListener(v -> {
             HomeDialogs.showShortcutPicker(this, LauncherPrefs.SHORTCUT_NAV, "Navegación", this::updateNavBadge);
             return true;
@@ -374,8 +411,18 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         trip.setOnClickListener(v -> HomeDialogs.confirmTripReset(this));
     }
 
+    void openMap() {
+        startActivity(new Intent(this, MapActivity.class));
+    }
+
+    /** Repinta todo tras cambiar nombres o accesos. */
+    void refreshHome() {
+        Shortcuts.refresh(this);
+        if (overlay != null) overlay.refresh();
+    }
+
     private void bindShortcutButton(View btn, final String slot, final String label, final Runnable afterChange) {
-        btn.setOnClickListener(v -> openApp(prefs.shortcutTarget(slot)));
+        btn.setOnClickListener(v -> openSlot(slot, label));
         btn.setOnLongClickListener(v -> {
             HomeDialogs.showShortcutPicker(this, slot, label, afterChange);
             return true;
@@ -399,23 +446,183 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         boolean night;
         if (LauncherPrefs.THEME_DAY.equals(mode)) night = false;
         else if (LauncherPrefs.THEME_NIGHT.equals(mode)) night = true;
-        else night = lightsOn != null ? lightsOn : clockIsNight();
+        else if (LauncherPrefs.THEME_CLOCK.equals(mode)) night = clockIsNight();
+        else if (LauncherPrefs.THEME_LIGHTS.equals(mode)) night = lightsOn != null && lightsOn;
+        else night = (lightsOn != null && lightsOn) || clockIsNight(); // automatico: luces encendidas O de noche segun la hora
         boolean carOn = lightsOn != null ? lightsOn : night;
 
         currentNight = night;
         showBackground(night);
         showCar(carOn);
         recolor(night);
-        if (miniMap != null) miniMap.setNight(night);
+        if (miniMap != null) miniMap.setNight(night || themeCfg.usesDarkMap());
         positionNeedle();
         updateMusic();
+        if (overlay != null) overlay.refresh();
     }
 
     void reloadPackAndTheme() {
         themeCfg = ThemeConfig.forPrefs(prefs);
+        UiPalette.apply(themeCfg.styleId);
         bgNight = null;
         carKey = null;
+        syncStyle();
+        if (themeCfg.isRetro() && resumed && needsAudioPermission()) {
+            audioAsked = true;
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_AUDIO);
+        }
         applyTheme();
+        updateNavBadge();
+        updateClock();
+        updateOdo();
+        updateTrip();
+        updateFuel();
+        updateMusic();
+        showWeather(Weather.cached(this));
+        if (overlay != null) overlay.setSpeed(Math.max(lastSpeed, 0));
+    }
+
+    private static void detachFromParent(View v) {
+        if (v.getParent() instanceof ViewGroup) ((ViewGroup) v.getParent()).removeView(v);
+    }
+
+    /** Muestra, cambia u oculta la capa del estilo elegido en Ajustes (sin reiniciar la actividad). */
+    private void syncStyle() {
+        String want = themeCfg.isLuxury() ? ThemeConfig.STYLE_LUXURY
+                : themeCfg.isSplit() ? ThemeConfig.STYLE_SPLIT
+                : themeCfg.isRetro() ? ThemeConfig.STYLE_RETRO
+                : themeCfg.isCyber() ? ThemeConfig.STYLE_CYBER
+                : themeCfg.isBento() ? ThemeConfig.STYLE_BENTO
+                : themeCfg.isOverland() ? ThemeConfig.STYLE_OVERLAND
+                : themeCfg.isJdm() ? ThemeConfig.STYLE_JDM : null;
+        if (want == null ? overlay == null : want.equals(overlayStyle)) return;
+        ViewGroup rootGroup = (ViewGroup) root;
+        if (overlay != null) {
+            overlay.setActive(false);
+            overlay.release();
+            rootGroup.removeView(overlay.asView());
+            overlay = null;
+            overlayStyle = null;
+            // El mapa vuelve a su marco de la pantalla clasica (marco, flecha y orden originales).
+            mapContainer.setTag("3.0,11.2,24.2,32.8");
+            mapArrow.setTag("13.8,25.25,2.6,4.7");
+            mapContainer.setBackgroundColor(0x22000000);
+            // Si el estilo saliente no tomo el mapa (p. ej. Luxury) sigue en la raiz: se recoloca sin duplicarlo.
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            rootGroup.addView(mapContainer, Math.min(mapIdx, rootGroup.getChildCount()));
+            rootGroup.addView(mapArrow, Math.min(mapArrowIdx, rootGroup.getChildCount()));
+            mapArrow.setColorFilter(themeCfg.accentPink);
+            roundOutline(mapContainer, themeCfg.mapCornerFraction);
+        }
+        if (want == null) {
+            carKey = null; // el auto del tema clasico se vuelve a mostrar
+            return;
+        }
+        if (ThemeConfig.STYLE_SPLIT.equals(want)) {
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            overlay = new SplitDriveHome(this, miniMap, mapContainer, mapArrow);
+        } else if (ThemeConfig.STYLE_RETRO.equals(want)) {
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            overlay = new RetroSynthHome(this, miniMap, mapContainer, mapArrow);
+        } else if (ThemeConfig.STYLE_CYBER.equals(want)) {
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            overlay = new CyberHudHome(this, miniMap, mapContainer, mapArrow);
+        } else if (ThemeConfig.STYLE_BENTO.equals(want)) {
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            overlay = new BentoAmoledHome(this, miniMap, mapContainer, mapArrow);
+        } else if (ThemeConfig.STYLE_OVERLAND.equals(want)) {
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            overlay = new OverlandTacticalHome(this, miniMap, mapContainer, mapArrow);
+        } else if (ThemeConfig.STYLE_JDM.equals(want)) {
+            detachFromParent(mapContainer);
+            detachFromParent(mapArrow);
+            overlay = new JdmMidnightHome(this, miniMap, mapContainer, mapArrow);
+        } else {
+            overlay = new LuxuryHome(this);
+        }
+        overlayStyle = want;
+        rootGroup.addView(overlay.asView());
+        // Salida de emergencia en cualquier estilo: mantener pulsado un fondo vacio abre Ajustes.
+        overlay.asView().setOnLongClickListener(v -> {
+            HomeDialogs.showSettings(this);
+            return true;
+        });
+        overlay.setActive(resumed);
+    }
+
+    /** El espectro del tema Retro usa android.media.audiofx.Visualizer, que exige RECORD_AUDIO (se pide una sola vez). */
+    private boolean needsAudioPermission() {
+        return !audioAsked && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Controles del reproductor para la capa Luxury: 0 = anterior, 1 = play/pausa, 2 = siguiente. */
+    void nowPlayingControl(int action) {
+        if (action == 0) nowPlaying.skip(false);
+        else if (action == 1) nowPlaying.playPause();
+        else nowPlaying.skip(true);
+    }
+
+    /** Fuente de audio actual en mayusculas para los temas (Bluetooth / Musica local / Aplicacion). */
+    String musicSourceLabel() {
+        NowPlaying.Source s = nowPlaying.current();
+        if (s == NowPlaying.Source.APP) return "APLICACIÓN";
+        if (s == NowPlaying.Source.BT) return "BLUETOOTH";
+        if (s == NowPlaying.Source.LOCAL) return "MÚSICA LOCAL";
+        return LauncherPrefs.SRC_BT.equals(prefs.lastSource()) ? "BLUETOOTH" : "MÚSICA LOCAL";
+    }
+
+    void openPlayerSourceFromTheme() {
+        openPlayerSource();
+    }
+
+    /** Imagen del vehiculo (variante/pack/foto propia) recortada a su contorno, para el tema Luxury. */
+    Bitmap luxuryCarBitmap() {
+        if (prefs.useCustomCarPhoto()) {
+            Bitmap custom = loadFile(LauncherPrefs.customCarPhotoFile(this));
+            if (custom != null) return custom;
+        }
+        String variant = prefs.effectiveCarVariant();
+        Bitmap bm = null;
+        for (String name : new String[]{variant, "corsa"}) {
+            bm = RemoteManager.loadPackBitmap(name + "_off.png", Bitmap.Config.ARGB_8888);
+            if (bm == null) bm = loadAsset(name + "_off.png", Bitmap.Config.ARGB_8888);
+            if (bm != null) break;
+        }
+        return bm == null ? null : cropToContent(bm);
+    }
+
+    /** Recorta los bordes transparentes de un PNG (los autos son lienzos 16:9 completos). */
+    private static Bitmap cropToContent(Bitmap src) {
+        int w = src.getWidth();
+        int h = src.getHeight();
+        int step = Math.max(1, Math.min(w, h) / 200);
+        int minX = w, minY = h, maxX = -1, maxY = -1;
+        for (int y = 0; y < h; y += step) {
+            for (int x = 0; x < w; x += step) {
+                if ((src.getPixel(x, y) >>> 24) > 40) {
+                    if (x < minX) minX = x;
+                    if (x > maxX) maxX = x;
+                    if (y < minY) minY = y;
+                    if (y > maxY) maxY = y;
+                }
+            }
+        }
+        if (maxX < 0) return src;
+        minX = Math.max(0, minX - step);
+        minY = Math.max(0, minY - step);
+        maxX = Math.min(w - 1, maxX + step);
+        maxY = Math.min(h - 1, maxY + step);
+        try {
+            return Bitmap.createBitmap(src, minX, minY, maxX - minX + 1, maxY - minY + 1);
+        } catch (RuntimeException e) {
+            return src;
+        }
     }
 
     private void showBackground(boolean night) {
@@ -620,6 +827,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     /** Vuelve a cargar el auto tras cambiar la variante o el modo automatico por fecha. */
     void refreshCar() {
         carKey = null;
+        if (overlay != null) overlay.invalidateCar();
         applyTheme();
     }
 
@@ -628,6 +836,12 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     void updateNavBadge() {
         String target = prefs.shortcutTarget(LauncherPrefs.SHORTCUT_NAV);
         if (target.isEmpty()) target = prefs.navPackage();
+        if (LauncherPrefs.TARGET_MAP.equals(target)) {
+            navIcon.setImageResource(R.drawable.ic_nav);
+            navName.setText("Mapa");
+            if (overlay != null) overlay.setNav(navIcon.getDrawable(), navName.getText());
+            return;
+        }
         String pkg = target.contains("/") ? target.substring(0, target.indexOf('/')) : target;
         String fallback = LauncherPrefs.PKG_MAPS.equals(pkg) ? "Google Maps" : "Navegación";
         try {
@@ -638,6 +852,18 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
             navIcon.setImageResource(R.drawable.ic_nav);
             navName.setText(fallback);
         }
+        if (overlay != null) overlay.setNav(navIcon.getDrawable(), navName.getText());
+    }
+
+    /** Abre el acceso configurado de un slot; si aun no tiene app asignada, abre el selector para asignarla. */
+    void openSlot(String slot, String label) {
+        String target = prefs.shortcutTarget(slot);
+        if (target == null || target.isEmpty()) {
+            HomeDialogs.showShortcutPicker(this, slot, label,
+                    LauncherPrefs.SHORTCUT_NAV.equals(slot) ? this::updateNavBadge : null);
+            return;
+        }
+        openApp(target);
     }
 
     /**
@@ -647,6 +873,19 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
      */
     void openApp(String destino) {
         if (destino == null || destino.isEmpty()) return;
+        if (LauncherPrefs.TARGET_MAP.equals(destino)) {
+            openMap();
+            return;
+        }
+        if (LauncherPrefs.TARGET_BT.equals(destino) || LauncherPrefs.TARGET_RADIO.equals(destino)) {
+            startActivity(new Intent(this, LauncherPrefs.TARGET_BT.equals(destino)
+                    ? BtMusicActivity.class : RadioActivity.class));
+            return;
+        }
+        if (LauncherPrefs.TARGET_PLAYER.equals(destino)) {
+            startActivity(new Intent(this, PlayerActivity.class));
+            return;
+        }
         String pkg = destino;
         int slash = destino.indexOf('/');
         if (slash > 0) {
@@ -789,13 +1028,12 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
             return;
         }
         prefs.setDriver(name);
-        final boolean gregory = LauncherPrefs.DRIVER_GREGORY.equalsIgnoreCase(name);
-        prefs.setLastSource(gregory ? LauncherPrefs.SRC_BT : LauncherPrefs.SRC_LOCAL);
-        final Runnable startMusic = () -> nowPlaying.autoplay(gregory);
+        boolean useBt = LauncherPrefs.SRC_BT.equals(prefs.lastSource());
+        final Runnable startMusic = () -> nowPlaying.autoplay(useBt);
         try {
             if (announcer != null) announcer.stop();
             announcer = new VoiceAnnouncer(this);
-            announcer.play(name, gregory, startMusic);
+            announcer.play(name, useBt, startMusic);
         } catch (RuntimeException e) {
             Log.w(TAG, "no se pudo reproducir el saludo", e);
             startMusic.run();
@@ -813,10 +1051,17 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         clock.setText(String.format(Locale.US, "%02d:%02d", c.get(Calendar.HOUR_OF_DAY), c.get(Calendar.MINUTE)));
         date.setText(DIAS[c.get(Calendar.DAY_OF_WEEK) - 1] + ", " + c.get(Calendar.DAY_OF_MONTH) + " "
                 + MESES[c.get(Calendar.MONTH)] + " " + c.get(Calendar.YEAR));
+        if (overlay != null) overlay.setClock(clock.getText(), date.getText());
+        // Modo por hora (y automatico sin senal de luces): cambia solo al llegar a las 6:00 / 18:00.
+        String tm = prefs.themeMode();
+        boolean byClock = LauncherPrefs.THEME_CLOCK.equals(tm)
+                || LauncherPrefs.THEME_AUTO.equals(tm);
+        if (byClock && (clockIsNight() || (lights != null && Boolean.TRUE.equals(lights.lightsOn()))) != currentNight) applyTheme();
     }
 
     private void showWeather(Weather w) {
         if (w == null) return;
+        if (overlay != null) overlay.setWeather(w);
         prefs.addRouteCity(w.city); // ruta del mes para el reporte (ignora repetidas)
         city.setText(w.city.isEmpty() ? "" : w.city.toUpperCase(Locale.getDefault()) + ",\n" + PAIS);
         temp.setText(w.temp + "°C " + w.description());
@@ -867,6 +1112,9 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         boolean playing = s != null && nowPlaying.isPlaying(s);
         btnPlay.setImageResource(playing ? R.drawable.ic_pause : R.drawable.ic_play);
         wave.setPlaying(playing);
+        if (overlay != null) {
+            overlay.setMusic(song.getText(), artist.getText(), t != null ? t.art : null, playing);
+        }
         updateProgress();
     }
 
@@ -896,14 +1144,43 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
             tElapsed.setText("--:--");
             tRemaining.setText("--:--");
         }
+        if (overlay != null) {
+            float frac = pos >= 0 && dur > 0 ? Math.min(1f, pos / (float) dur) : 0f;
+            overlay.setProgress(frac, tElapsed.getText(), tRemaining.getText());
+        }
     }
 
     // ---------- Velocimetro, combustible, odometro ----------
+
+    private GestureDetector driveSwipe;
+
+    /** Deslizar el inicio hacia la izquierda abre la pantalla de conduccion (velocimetro y mapa grandes). */
+    @Override
+    public boolean dispatchTouchEvent(MotionEvent ev) {
+        if (driveSwipe == null) {
+            driveSwipe = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+                @Override
+                public boolean onFling(MotionEvent a, MotionEvent e, float vx, float vy) {
+                    if (a == null || e == null) return false;
+                    float dx = e.getX() - a.getX();
+                    float density = getResources().getDisplayMetrics().density;
+                    if (dx < -120 * density && Math.abs(dx) > 2 * Math.abs(e.getY() - a.getY())) {
+                        startActivity(new Intent(WebHomeActivity.this, DriveActivity.class));
+                        return true;
+                    }
+                    return false;
+                }
+            });
+        }
+        driveSwipe.onTouchEvent(ev);
+        return super.dispatchTouchEvent(ev);
+    }
 
     private void setSpeed(int kmhValue) {
         if (kmhValue == lastSpeed) return;
         lastSpeed = kmhValue;
         speed.setText(String.valueOf(kmhValue));
+        if (overlay != null) overlay.setSpeed(kmhValue);
         float f = Math.min(Math.max(kmhValue, 0f), MAX_SPEED_KMH) / MAX_SPEED_KMH;
         needle.animate().rotation(NEEDLE_MIN_DEG + f * (NEEDLE_MAX_DEG - NEEDLE_MIN_DEG)).setDuration(250).start();
     }
@@ -917,6 +1194,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         fuelBar.setLevel(l, prefs.tankCapacity());
         fuelLiters.setText(one(l) + " L");
         updateFuelColor(currentNight);
+        if (overlay != null) overlay.refresh();
     }
 
     /** TRIP: etiqueta (13sp) y valor (20sp, negrita) en dos lineas; el texto completo es el boton de reinicio. */
@@ -925,6 +1203,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         tb.setSpan(new RelativeSizeSpan(TRIP_LABEL_SP / TRIP_VALUE_SP), 0, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         trip.setText(tb);
         fitTexts();
+        if (overlay != null) overlay.refresh();
     }
 
     /** Odometro y aviso de aceite (bajo el TRIP) cuando faltan 1000 km o menos. */
@@ -942,6 +1221,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         } else {
             oilAlert.setVisibility(View.GONE);
         }
+        if (overlay != null) overlay.refresh();
     }
 
     /** Aplica al trip y al combustible lo que el servicio Odometer sumo desde la ultima revision. */
@@ -1036,6 +1316,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         }
         SpeedVolume.get(this).onSpeed(v < 3 ? 0f : kmhF);
         miniMap.onLocation(l);
+        if (overlay != null) overlay.onLocation(l);
     }
 
     /** Vuelca las muestras de velocidad acumuladas a las estadisticas del mes. */
@@ -1101,6 +1382,25 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         }
     };
 
+    private void requestMissingPermissions() {
+        // Ubicacion (minimapa/velocidad) y almacenamiento (ecuador.map offline)
+        List<String> missing = new ArrayList<>();
+        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
+        }
+        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.READ_EXTERNAL_STORAGE);
+        }
+        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            missing.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
+        }
+        if (themeCfg.isRetro() && needsAudioPermission()) {
+            audioAsked = true;
+            missing.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (!missing.isEmpty()) requestPermissions(missing.toArray(new String[0]), REQ_LOCATION);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
@@ -1116,22 +1416,12 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         updateNavBadge();
         applyTheme();
         updateOdo();
-        // Ubicacion (minimapa/velocidad) y almacenamiento (ecuador.map offline)
-        List<String> missing = new ArrayList<>();
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.ACCESS_FINE_LOCATION);
-        }
-        if (checkSelfPermission(Manifest.permission.READ_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.READ_EXTERNAL_STORAGE);
-        }
-        if (checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
-            missing.add(Manifest.permission.WRITE_EXTERNAL_STORAGE);
-        }
-        if (!missing.isEmpty()) requestPermissions(missing.toArray(new String[0]), REQ_LOCATION);
+        if (prefs.tutorialDone()) requestMissingPermissions(); // en la primera apertura, al cerrar el tutorial
         if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
             startLocation();
         }
         handler.post(tick);
+        if (overlay != null) overlay.setActive(true);
     }
 
     @Override
@@ -1139,6 +1429,7 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
         super.onPause();
         nowPlaying.removeListener(this);
         resumed = false;
+        if (overlay != null) overlay.setActive(false);
         flushSpeedStats();
         miniMap.onPause();
         handler.removeCallbacks(tick);
@@ -1206,7 +1497,9 @@ public class WebHomeActivity extends Activity implements NowPlaying.Listener, Lo
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         for (int i = 0; i < perms.length && i < results.length; i++) {
             if (results[i] != PackageManager.PERMISSION_GRANTED) continue;
-            if (Manifest.permission.ACCESS_FINE_LOCATION.equals(perms[i])) {
+            if (Manifest.permission.RECORD_AUDIO.equals(perms[i])) {
+                if (overlay != null) overlay.setActive(resumed); // reintenta arrancar el Visualizer
+            } else if (Manifest.permission.ACCESS_FINE_LOCATION.equals(perms[i])) {
                 startLocation();
                 fetchWeather(true);
                 startService(new Intent(this, Odometer.class)); // el servicio registra el GPS (odometro y SCV)
