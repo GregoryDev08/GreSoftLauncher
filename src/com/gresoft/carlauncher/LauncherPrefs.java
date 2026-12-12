@@ -21,6 +21,8 @@ import java.util.Locale;
 final class LauncherPrefs {
 
     static final String THEME_AUTO = "auto";
+    static final String THEME_LIGHTS = "lights"; // solo las luces del auto
+    static final String THEME_CLOCK = "clock";   // solo la hora (6:00 a 18:00 dia)
     static final String THEME_DAY = "day";
     static final String THEME_NIGHT = "night";
 
@@ -32,7 +34,7 @@ final class LauncherPrefs {
     static final float TANK_L = 45f;               // capacidad por defecto del tanque (20..120 L)
     static final float KM_PER_LITER = 11.5f;       // rendimiento por defecto (km/L)
     static final float DEFAULT_RESERVE_L = 7.0f;   // nivel de reserva por defecto (L)
-    static final String DEFAULT_VEHICLE_NAME = "Chevrolet Corsa";
+    static final String DEFAULT_VEHICLE_NAME = "Mi vehículo";
     static final float LITERS_PER_GALLON = 3.785f;
     static final float DEFAULT_PRICE = 3.12f;      // USD por galon: Gasolina Extra Ecuador (se edita en el modal)
     static final int DEFAULT_ODOMETER = 184530;    // km iniciales la primera vez
@@ -47,9 +49,23 @@ final class LauncherPrefs {
     static final String SHORTCUT_LOCAL = "local";
     static final String SHORTCUT_BT = "bt";
     static final String SHORTCUT_NAV = "nav";
+    /** Destino especial: el reproductor propio del launcher. */
+    static final String TARGET_PLAYER = "gresoft:player";
+    /** Destino especial: la pantalla de mapa del launcher. */
+    static final String TARGET_MAP = "gresoft:map";
+    /** Pantallas propias de musica Bluetooth y de radio. */
+    static final String TARGET_BT = "gresoft:bt";
+    static final String TARGET_RADIO = "gresoft:radio";
 
-    static final String DRIVER_GREGORY = "Gregory";
-    static final String DRIVER_SILVIA = "Silvia";
+    /** Permite bajar el mapa de internet cuando no hay ecuador.map. */
+    boolean onlineMap() {
+        return p.getBoolean("online_map", true);
+    }
+
+    void setOnlineMap(boolean on) {
+        p.edit().putBoolean("online_map", on).apply();
+    }
+
     static final int MAX_DRIVERS = 4;
 
     static final int DEFAULT_SCV_SPEED_1 = 60;
@@ -222,7 +238,7 @@ final class LauncherPrefs {
 
     // ---------- Conductor y ultima fuente de audio ----------
 
-    /** Conductor activo ("Gregory" o "Silvia"); vacio si aun no se ha elegido. */
+    /** Conductor activo (nombre de uno de los conductores configurados); vacio si aun no se ha elegido. */
     String driver() {
         return p.getString("driver", "");
     }
@@ -446,10 +462,6 @@ final class LauncherPrefs {
         String ym = currentMonthKey();
         SharedPreferences.Editor e = p.edit();
         e.putFloat("ms_" + ym + "_km", p.getFloat("ms_" + ym + "_km", 0f) + km);
-        String who = DRIVER_GREGORY.equals(driver) ? "g" : DRIVER_SILVIA.equals(driver) ? "s" : null;
-        if (who != null) {
-            e.putFloat("ms_" + ym + "_km_" + who, p.getFloat("ms_" + ym + "_km_" + who, 0f) + km);
-        }
         int idx = driverIndexForName(driver);
         if (idx >= 0) {
             e.putFloat("ms_" + ym + "_km_d" + idx, p.getFloat("ms_" + ym + "_km_d" + idx, 0f) + km);
@@ -713,6 +725,14 @@ final class LauncherPrefs {
         return p.getBoolean("use_custom_car", false);
     }
 
+    boolean tutorialDone() {
+        return p.getBoolean("tutorial_done", false);
+    }
+
+    void setTutorialDone() {
+        p.edit().putBoolean("tutorial_done", true).apply();
+    }
+
     void setUseCustomCarPhoto(boolean on) {
         p.edit().putBoolean("use_custom_car", on).apply();
     }
@@ -760,8 +780,31 @@ final class LauncherPrefs {
         p.edit().putString("sc_" + slot, target == null ? "" : target.trim()).apply();
     }
 
+    boolean shortcutCustom(String slot) {
+        return p.getBoolean("sc_custom_" + slot, false);
+    }
+
+    void setShortcutCustom(String slot, boolean custom) {
+        p.edit().putBoolean("sc_custom_" + slot, custom).apply();
+    }
+
+    /** Vuelve un acceso a su app predeterminada. */
+    void resetShortcut(Context c, String slot) {
+        p.edit().remove("sc_" + slot).remove("sc_custom_" + slot).putBoolean("sc_init_v1", false).apply();
+        ensureDefaultShortcuts(c);
+    }
+
     void ensureDefaultShortcuts(Context c) {
-        if (p.getBoolean("sc_init_v1", false)) return;
+        // La musica local pasa a abrirse con el reproductor propio salvo que el usuario haya elegido otra app.
+        if (!shortcutCustom(SHORTCUT_LOCAL)) setShortcutTarget(SHORTCUT_LOCAL, TARGET_PLAYER);
+        // La navegacion usa el mapa propio salvo que el usuario elija Waze, Maps u otra app.
+        if (!shortcutCustom(SHORTCUT_NAV)) setShortcutTarget(SHORTCUT_NAV, TARGET_MAP);
+        // Bluetooth y radio usan las pantallas propias; ambas ofrecen volver a la app de fabrica.
+        if (!shortcutCustom(SHORTCUT_BT)) setShortcutTarget(SHORTCUT_BT, TARGET_BT);
+        if (p.getBoolean("sc_init_v1", false)) {
+            useOwnRadio();
+            return;
+        }
         PackageManager pm = c.getPackageManager();
         String selfPkg = c.getPackageName();
         assignIfEmpty(selfPkg, pm, SHORTCUT_PHONE,
@@ -773,16 +816,30 @@ final class LauncherPrefs {
         assignIfEmpty(selfPkg, pm, SHORTCUT_RADIO,
                 new String[]{"com.jancar.radio", "com.syu.radio", "com.xyauto.radio", "com.ts.radio", "com.nwd.radio"},
                 new String[]{"radio", "fm"});
-        assignIfEmpty(selfPkg, pm, SHORTCUT_LOCAL,
-                new String[]{"com.jancar.music", "com.syu.music", "com.xyauto.music", "com.spotify.music", "com.google.android.apps.youtube.music"},
-                new String[]{"music", "música", "spotify", "player"});
-        assignIfEmpty(selfPkg, pm, SHORTCUT_BT,
-                new String[]{"com.jancar.music/com.jancar.music.activity.BTMusicActivity", "com.jancar.bt", "com.syu.btmusic", "com.spotify.music"},
-                new String[]{"btmusic", "bt music", "música bt", "bluetooth", "spotify"});
-        assignIfEmpty(selfPkg, pm, SHORTCUT_NAV,
-                new String[]{PKG_WAZE, PKG_MAPS},
-                new String[]{"waze", "maps", "nav", "gps"});
         p.edit().putBoolean("sc_init_v1", true).apply();
+        useOwnRadio();
+    }
+
+    /** El boton Radio abre la pantalla propia y recuerda cual era la radio de fabrica detectada. */
+    private void useOwnRadio() {
+        if (shortcutCustom(SHORTCUT_RADIO)) return;
+        String current = shortcutTarget(SHORTCUT_RADIO);
+        if (TARGET_RADIO.equals(current)) return;
+        p.edit().putString("radio_stock", current).apply();
+        setShortcutTarget(SHORTCUT_RADIO, TARGET_RADIO);
+    }
+
+    /** Buscar en internet la caratula que el telefono no envia (artista y titulo van a iTunes). */
+    boolean coversOnline() {
+        return p.getBoolean("cover_online", true);
+    }
+
+    void setCoversOnline(boolean on) {
+        p.edit().putBoolean("cover_online", on).apply();
+    }
+
+    String stockRadio() {
+        return p.getString("radio_stock", "");
     }
 
     private void assignIfEmpty(String selfPkg, PackageManager pm, String slot, String[] candidates, String[] keywords) {
@@ -826,7 +883,7 @@ final class LauncherPrefs {
     }
 
     int driverCount() {
-        return Math.max(1, Math.min(MAX_DRIVERS, p.getInt("driver_count", 2)));
+        return Math.max(1, Math.min(MAX_DRIVERS, p.getInt("driver_count", p.contains("driver_2") ? 2 : 1)));
     }
 
     void setDriverCount(int count) {
@@ -834,18 +891,12 @@ final class LauncherPrefs {
     }
 
     String driverName(int idx) {
-        if (idx == 0) return driver1();
-        if (idx == 1) return driver2();
         return p.getString("driver_" + (idx + 1), "Conductor " + (idx + 1));
     }
 
     void setDriverName(int idx, String name) {
-        String clean = (name == null || name.trim().isEmpty())
-                ? (idx == 0 ? DRIVER_GREGORY : idx == 1 ? DRIVER_SILVIA : "Conductor " + (idx + 1))
-                : name.trim();
-        if (idx == 0) setDriver1(clean);
-        else if (idx == 1) setDriver2(clean);
-        else p.edit().putString("driver_" + (idx + 1), clean).apply();
+        String clean = (name == null || name.trim().isEmpty()) ? "Conductor " + (idx + 1) : name.trim();
+        p.edit().putString("driver_" + (idx + 1), clean).apply();
     }
 
     /** SRC_BT o SRC_LOCAL para cada conductor. */
@@ -866,8 +917,6 @@ final class LauncherPrefs {
         for (int i = 0; i < n; i++) {
             if (driverName(i).equalsIgnoreCase(q)) return i;
         }
-        if (DRIVER_GREGORY.equalsIgnoreCase(q)) return 0;
-        if (DRIVER_SILVIA.equalsIgnoreCase(q) && n > 1) return 1;
         return -1;
     }
 
@@ -876,20 +925,22 @@ final class LauncherPrefs {
         return idx >= 0 ? idx : 0;
     }
 
-    String driver1() {
-        return p.getString("driver_1", DRIVER_GREGORY);
+    /** true cuando el usuario ya escribio su nombre y el de su auto (se pregunta tras el tutorial). */
+    boolean setupDone() {
+        return p.getBoolean("setup_done", false);
     }
 
-    void setDriver1(String name) {
-        p.edit().putString("driver_1", name).apply();
+    void setSetupDone() {
+        p.edit().putBoolean("setup_done", true).apply();
     }
 
-    String driver2() {
-        return p.getString("driver_2", DRIVER_SILVIA);
+    /** Nombre guardado por el usuario; vacio si nunca lo escribio. */
+    String storedDriverName(int idx) {
+        return p.getString("driver_" + (idx + 1), "");
     }
 
-    void setDriver2(String name) {
-        p.edit().putString("driver_2", name).apply();
+    String storedVehicleName() {
+        return p.getString("vehicle_name", "");
     }
 
     long lastSyncTime() {

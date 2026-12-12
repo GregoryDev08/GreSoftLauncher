@@ -533,6 +533,26 @@ final class HomeDialogs {
         Collections.sort(apps, (x, y) ->
                 String.valueOf(x.loadLabel(pm)).compareToIgnoreCase(String.valueOf(y.loadLabel(pm))));
 
+        LinearLayout top = sd.row();
+        final boolean forNav = LauncherPrefs.SHORTCUT_NAV.equals(slot);
+        final boolean forRadio = LauncherPrefs.SHORTCUT_RADIO.equals(slot);
+        final boolean forBt = LauncherPrefs.SHORTCUT_BT.equals(slot);
+        sd.add(top, sd.button(forNav ? "Mapa GreSoft" : forRadio ? "Radio GreSoft (diseño)"
+                : forBt ? "Bluetooth GreSoft" : "Reproductor GreSoft", GREEN, v -> {
+            assign(a, slot, forNav ? LauncherPrefs.TARGET_MAP : forRadio ? LauncherPrefs.TARGET_RADIO
+                    : forBt ? LauncherPrefs.TARGET_BT : LauncherPrefs.TARGET_PLAYER);
+            if (forNav) a.updateNavBadge();
+            sd.dismiss();
+            if (afterChange != null) afterChange.run();
+        }));
+        sd.add(top, sd.button("Usar la predeterminada", AMBER, v -> {
+            a.prefs.resetShortcut(a, slot);
+            Shortcuts.refresh(a);
+            a.updateNavBadge();
+            sd.dismiss();
+            if (afterChange != null) afterChange.run();
+        }));
+
         LinearLayout row = null;
         int count = 0;
         String self = a.getPackageName();
@@ -573,7 +593,7 @@ final class HomeDialogs {
             card.addView(tv, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             card.setOnClickListener(v -> {
-                a.prefs.setShortcutTarget(slot, pkg);
+                assign(a, slot, pkg);
                 if (LauncherPrefs.SHORTCUT_NAV.equals(slot)) {
                     a.prefs.setNavApp(LauncherPrefs.PKG_MAPS.equals(pkg) ? LauncherPrefs.NAV_MAPS : LauncherPrefs.NAV_WAZE);
                     a.updateNavBadge();
@@ -588,6 +608,12 @@ final class HomeDialogs {
         if (count % 2 == 1 && row != null) sd.add(row, new View(a));
         sd.fullButton("Cerrar", RED, v -> sd.dismiss());
         sd.show();
+    }
+
+    private static void assign(WebHomeActivity a, String slot, String target) {
+        a.prefs.setShortcutTarget(slot, target);
+        a.prefs.setShortcutCustom(slot, true);
+        Shortcuts.refresh(a);
     }
 
     static SakuraDialog showDriverPrompt(final WebHomeActivity a) {

@@ -67,8 +67,8 @@ final class CalendarDialog {
         LinearLayout nav = new LinearLayout(a);
         nav.setOrientation(LinearLayout.HORIZONTAL);
         nav.setGravity(Gravity.CENTER_VERTICAL);
-        Button prev = sd.button("\u25C0", SakuraDialog.PINK, v -> move(-1));
-        Button next = sd.button("\u25B6", SakuraDialog.PINK, v -> move(1));
+        Button prev = sd.button("\u25C0", UiPalette.accent, v -> move(-1));
+        Button next = sd.button("\u25B6", UiPalette.accent, v -> move(1));
         monthLabel = sd.text("", 26, true);
         monthLabel.setGravity(Gravity.CENTER);
         nav.addView(prev, new LinearLayout.LayoutParams(sd.px(84), LinearLayout.LayoutParams.WRAP_CONTENT));
@@ -188,7 +188,7 @@ final class CalendarDialog {
     private TextView dayCell(int day, boolean today, boolean holiday, boolean notes, boolean pico, final String date) {
         TextView t = new TextView(a);
         SpannableStringBuilder s = new SpannableStringBuilder(String.valueOf(day));
-        if (notes) append(s, " \u2022", SakuraDialog.PINK, 1f);
+        if (notes) append(s, " \u2022", UiPalette.accent, 1f);
         if (pico) append(s, " P", BLUE, 0.7f);
         t.setText(s);
         t.setGravity(Gravity.CENTER);
@@ -196,7 +196,7 @@ final class CalendarDialog {
         t.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         t.setTextColor(holiday ? HOLIDAY : Color.WHITE);
         int fill = today ? 0xCCFF4D8D : 0x22FFFFFF;
-        int stroke = holiday ? HOLIDAY : pico ? BLUE : notes ? SakuraDialog.PINK : 0x33FFFFFF;
+        int stroke = holiday ? HOLIDAY : pico ? BLUE : notes ? UiPalette.accent : 0x33FFFFFF;
         t.setBackground(SakuraDialog.pill(fill, stroke, sd.px(10), sd.px(holiday || pico || today ? 2 : 1)));
         t.setClickable(true);
         t.setOnClickListener(v -> showDay(date));
@@ -317,13 +317,13 @@ final class CalendarDialog {
         final Button btnPrevMonth = r.button(
                 "Mes anterior (" + MonthlyReportExporter.MESES[prevMonth] + ")", BLUE, null);
         final Button btnCurMonth = r.button(
-                "Mes actual (" + MonthlyReportExporter.MESES[curMonth] + ")", SakuraDialog.PINK, null);
+                "Mes actual (" + MonthlyReportExporter.MESES[curMonth] + ")", UiPalette.accent, null);
 
         final Runnable updateSelection = () -> {
             boolean isPrev = selYear[0] == prevYear && selMonth[0] == prevMonth;
             boolean isCur = selYear[0] == curYear && selMonth[0] == curMonth;
             r.select(btnPrevMonth, isPrev, BLUE);
-            r.select(btnCurMonth, isCur, SakuraDialog.PINK);
+            r.select(btnCurMonth, isCur, UiPalette.accent);
         };
 
         final java.util.function.BiConsumer<Integer, Integer> loadMonth = (y, m) -> {
@@ -390,7 +390,7 @@ final class CalendarDialog {
 
         if (fPrev != null && fCur != null) {
             Toast.makeText(a, "Guardados: " + fPrev.getName() + " y " + fCur.getName()
-                    + " en Pictures/CorsaReportes", Toast.LENGTH_LONG).show();
+                    + " en Pictures/GreSoftReportes", Toast.LENGTH_LONG).show();
         } else {
             Toast.makeText(a, "No se pudieron guardar ambos reportes", Toast.LENGTH_LONG).show();
         }

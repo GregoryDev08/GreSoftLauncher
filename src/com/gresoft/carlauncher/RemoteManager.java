@@ -194,8 +194,8 @@ final class RemoteManager {
                     }
                     String c1 = cfg.optString("conductor_1", "").trim();
                     String c2 = cfg.optString("conductor_2", "").trim();
-                    if (!c1.isEmpty()) prefs.setDriver1(c1);
-                    if (!c2.isEmpty()) prefs.setDriver2(c2);
+                    if (!c1.isEmpty()) prefs.setDriverName(0, c1);
+                    if (!c2.isEmpty()) prefs.setDriverName(1, c2);
 
                     String msg = cfg.optString("mensaje", "").trim();
                     String prevMsg = prefs.remoteMessage();
@@ -411,8 +411,8 @@ final class RemoteManager {
             if (tank > 5 && tank <= 200) prefs.setTankCapacity((float) tank);
             String c1 = obj.optString("conductor_1", "").trim();
             String c2 = obj.optString("conductor_2", "").trim();
-            if (!c1.isEmpty()) prefs.setDriver1(c1);
-            if (!c2.isEmpty()) prefs.setDriver2(c2);
+            if (!c1.isEmpty()) prefs.setDriverName(0, c1);
+            if (!c2.isEmpty()) prefs.setDriverName(1, c2);
         } catch (Exception e) {
             Log.w(TAG, "car.json invalido", e);
         }

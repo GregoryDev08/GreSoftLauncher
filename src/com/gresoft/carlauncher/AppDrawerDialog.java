@@ -51,7 +51,6 @@ final class AppDrawerDialog {
     private static final String TAB_MEDIA = "Multimedia";
     private static final String TAB_SYS = "Sistema";
 
-    private static final int PINK = SakuraDialog.PINK;
     private static final int BLUE = 0xFF4CC9F0;
     private static final int GREEN = 0xFF06D6A0;
     private static final int AMBER = 0xFFFFB703;
@@ -125,10 +124,11 @@ final class AppDrawerDialog {
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
 
         FrameLayout root = new FrameLayout(a);
-        root.setBackground(SakuraDialog.pill(SakuraDialog.PANEL, PINK, px(24), px(3)));
+        root.setBackground(UiPalette.dialogBackground(px(24), a.getResources().getDisplayMetrics().density));
 
         ImageView flBottom = new ImageView(a);
         flBottom.setImageResource(R.drawable.sakura_flower);
+        flBottom.setVisibility(UiPalette.sakura ? android.view.View.VISIBLE : android.view.View.GONE);
         flBottom.setAlpha(0.28f);
         flBottom.setRotation(-14f);
         FrameLayout.LayoutParams lpFb = new FrameLayout.LayoutParams(px(84), px(84), Gravity.BOTTOM | Gravity.START);
@@ -333,7 +333,7 @@ final class AppDrawerDialog {
         int cur = a.prefs.appIconSize();
         for (int i = 0; i < 3; i++) {
             boolean sel = (i == cur);
-            sizeBtns[i].setBackground(sel ? SakuraDialog.pill(PINK, Color.WHITE, px(9), px(1.5f)) : null);
+            sizeBtns[i].setBackground(sel ? SakuraDialog.pill(UiPalette.accent, Color.WHITE, px(9), px(1.5f)) : null);
             sizeBtns[i].setTextColor(sel ? Color.WHITE : 0xFFB8C4E0);
         }
     }
@@ -358,7 +358,7 @@ final class AppDrawerDialog {
         for (final String tab : tabs) {
             boolean sel = tab.equals(currentTab);
             boolean isCustom = custom.contains(tab);
-            int accent = isCustom ? AMBER : (TAB_FAV.equals(tab) ? PINK : BLUE);
+            int accent = isCustom ? AMBER : (TAB_FAV.equals(tab) ? UiPalette.accent : BLUE);
             TextView tv = txt(tab, 14, true, sel ? Color.WHITE : 0xFFD0DAF0);
             tv.setPadding(px(16), px(8), px(16), px(8));
             tv.setBackground(SakuraDialog.pill(
@@ -687,7 +687,7 @@ final class AppDrawerDialog {
         View inner = tileViews.get(idx).getChildAt(0);
         if (inner == null) return;
         if (pressed) {
-            inner.setBackground(SakuraDialog.pill(0x66FF4D8D, PINK, px(16), px(2f)));
+            inner.setBackground(SakuraDialog.pill((UiPalette.accent & 0x00FFFFFF) | 0x66000000, UiPalette.accent, px(16), px(2f)));
         } else {
             inner.setBackground(SakuraDialog.pill(
                     organizeMode ? 0x28FFFFFF : 0x1AFFFFFF,
