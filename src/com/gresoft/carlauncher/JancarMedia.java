@@ -34,7 +34,7 @@ final class JancarMedia {
 
     interface Listener {
         /** Cambio de pista (hilo principal). {@code art} puede ser null. */
-        void onMediaChange(int mediaType, String name, String info, Bitmap art);
+        void onMediaChange(int mediaType, String name, String info, Bitmap art, int index, int total);
 
         /** Estado de reproduccion (hilo principal). Posicion y duracion tal como las envia Jancar. */
         void onPlayState(int mediaType, int state, int position, int duration);
@@ -221,7 +221,14 @@ final class JancarMedia {
                         int h = data.readInt();
                         byte[] px = data.createByteArray();
                         final Bitmap bmp = art(w, h, px);
-                        main.post(() -> listener.onMediaChange(type, name, info, bmp));
+                        int idx = -1, tot = -1;
+                        try {
+                            idx = data.readInt();
+                            tot = data.readInt();
+                        } catch (RuntimeException ignored) {
+                        }
+                        final int fi = idx, ft = tot;
+                        main.post(() -> listener.onMediaChange(type, name, info, bmp, fi, ft));
                     } else if (code == CB_PLAY_STATE_CHANGE) {
                         final int type = data.readInt();
                         final int state = data.readInt();

@@ -51,7 +51,7 @@ final class NowPlaying {
 
     private static final String TAG = "NowPlaying";
 
-    enum Source { APP, LOCAL, BT }
+    enum Source { APP, LOCAL, BT, OTHER }
 
     interface Listener {
         void onNowPlayingChanged();
@@ -63,9 +63,9 @@ final class NowPlaying {
     // Acciones de transporte
     private static final int ACT_PLAYPAUSE = 0, ACT_NEXT = 1, ACT_PREV = 2, ACT_PLAY = 3;
     // Vias de envio
-    private static final int ST_SESSION = 0, ST_KEY_AUDIO = 1, ST_KEY_BROADCAST = 2;
+    private static final int ST_SESSION = 0, ST_KEY_AUDIO = 1, ST_KEY_BROADCAST = 2, ST_JANCAR_BT = 3;
     private static final String[] ST_NAMES = {"TransportControls", "AudioManager.dispatchMediaKeyEvent",
-            "ACTION_MEDIA_BUTTON"};
+            "ACTION_MEDIA_BUTTON", "servicio Bluetooth de fabrica"};
 
     /** Paquetes de Jancar (y Bluetooth) que reciben los botones multimedia dirigidos. */
     private static final String[] PKGS_LOCAL = {"com.jancar.music"};
@@ -75,6 +75,8 @@ final class NowPlaying {
     /** State reported by one source. */
     static final class Track {
         String title = "", artist = "";
+        /** Posicion en la lista y total de pistas, si la fuente las entrega; -1 si no. */
+        int index = -1, total = -1;
         Bitmap art;
         boolean playing;
         long updated;
@@ -112,7 +114,9 @@ final class NowPlaying {
 
     private final Context ctx;
     private final List<Listener> listeners = new ArrayList<>();
-    private final Track app = new Track(), local = new Track(), bt = new Track();
+    private final Track app = new Track(), local = new Track(), bt = new Track(), other = new Track();
+    /** Tipo de medio de Jancar de la fuente "otra" (radio, video...); -1 si aun no se sabe. */
+    private int otherType = -1;
 
     private final MediaSessionManager sessions;
     private final ComponentName notificationListener;
@@ -125,6 +129,7 @@ final class NowPlaying {
 
     private NowPlaying(Context c) {
         ctx = c;
+        BtBridge.get(c).warmUp();
         sessions = (MediaSessionManager) c.getSystemService(Context.MEDIA_SESSION_SERVICE);
         notificationListener = new ComponentName(c, MediaListener.class);
 
@@ -169,7 +174,10 @@ final class NowPlaying {
                 case "com.android.music.playstatechanged": {
                     if (i.hasExtra("track")) {
                         String t = nz(i.getStringExtra("track"));
-                        if (!t.equals(local.title)) local.newTrack(now);
+                        if (!t.equals(local.title)) {
+                            local.newTrack(now);
+                            local.art = null;
+                        }
                         local.title = t;
                     }
                     if (i.hasExtra("artist")) local.artist = nz(i.getStringExtra("artist"));
@@ -186,7 +194,10 @@ final class NowPlaying {
                 }
                 case "com.bt.ACTION_AVRCP_MUSIC_ID3": {
                     String t = nz(i.getStringExtra("extra_avrcp_id3_title"));
-                    if (!t.equals(bt.title)) bt.newTrack(now);
+                    if (!t.equals(bt.title)) {
+                        bt.newTrack(now);
+                        bt.art = null;
+                    }
                     bt.title = t;
                     bt.artist = nz(i.getStringExtra("extra_avrcp_id3_artist"));
                     readId3Extras(i);
@@ -296,7 +307,7 @@ final class NowPlaying {
         if (list != null) {
             for (MediaController c : list) {
                 String pkg = c.getPackageName();
-                if ("com.android.server.telecom".equals(pkg)) continue;
+                if ("com.android.server.telecom".equals(pkg) || ctx.getPackageName().equals(pkg)) continue;
                 try {
                     c.registerCallback(sessionCallback, main);
                     registered.add(c);
@@ -327,7 +338,7 @@ final class NowPlaying {
             applyController(app, controller, true, now);
         }
         if (btController != null) applyController(bt, btController, false, now);
-        if (localController != null) applyController(local, localController, false, now);
+        if (localController != null && !internalOwnsLocal) applyController(local, localController, false, now);
         notifyListeners();
     }
 
@@ -343,6 +354,7 @@ final class NowPlaying {
         boolean changed = false;
         if (isApp || !title.isEmpty()) {
             changed = !title.equals(t.title);
+            if (changed) t.art = null;
             t.title = title;
             t.artist = m == null ? "" : nz(m.getString(MediaMetadata.METADATA_KEY_ARTIST));
             Bitmap art = m == null ? null : m.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
@@ -358,24 +370,69 @@ final class NowPlaying {
         if (playing || changed || (isApp && !t.title.isEmpty())) t.updated = now;
     }
 
+    // ---------- Reproductor propio ----------
+
+    /** true mientras la fuente LOCAL de la tarjeta la alimenta el reproductor del launcher. */
+    private boolean internalOwnsLocal;
+
+    private boolean usesInternal() {
+        return internalOwnsLocal || LauncherPrefs.TARGET_PLAYER.equals(
+                new LauncherPrefs(ctx).shortcutTarget(LauncherPrefs.SHORTCUT_LOCAL));
+    }
+
+    void fromInternal(String title, String artist, Bitmap art, boolean playing, long positionMs, long durationMs) {
+        long now = SystemClock.elapsedRealtime();
+        internalOwnsLocal = true;
+        if (!title.equals(local.title)) local.newTrack(now);
+        local.title = title;
+        local.artist = artist;
+        local.art = art;
+        if (local.playing != playing) uiPlaying = null;
+        local.changePlaying(playing, now);
+        local.positionMs = positionMs;
+        local.durationMs = durationMs;
+        local.posAt = now;
+        local.updated = now;
+        notifyListeners();
+    }
+
     // ---------- Reproductor nativo y Bluetooth de Jancar (IMedia) ----------
 
     private Track jancarTrack(int mediaType) {
         if (mediaType == JancarMedia.TYPE_A2DP) return bt;
         if (mediaType == JancarMedia.TYPE_MUSIC) return local;
-        return null; // radio, video y apps de terceros (esas llegan por MediaSession)
+        // Radio, video y otras salidas de la radio no tienen MediaSession: se muestran como fuente "otra".
+        // Las apps de terceros (Spotify...) llegan tambien por MediaSession: si ya suenan por ahi se ignoran.
+        if (app.playing && SystemClock.elapsedRealtime() - app.updated < 5000) return null;
+        otherType = mediaType;
+        android.util.Log.i(TAG, "medio de Jancar tipo " + mediaType);
+        return other;
+    }
+
+    /** Nombre de la fuente "otra" segun el tipo que informa la radio (1 radio, 2 video). */
+    private String otherLabel() {
+        if (otherType == 1) return "Radio"; // confirmado en la radio: el tipo 1 es la radio
+        if (otherType == 2) return "Video";
+        return "Audio del equipo";
+    }
+
+    boolean otherIsRadio() {
+        return otherType == 1;
     }
 
     private final JancarMedia.Listener jancarListener = new JancarMedia.Listener() {
         @Override
-        public void onMediaChange(int type, String name, String info, Bitmap art) {
+        public void onMediaChange(int type, String name, String info, Bitmap art, int index, int total) {
             Track t = jancarTrack(type);
             if (t == null) return;
+            if (t == local && internalOwnsLocal) return;
             long now = SystemClock.elapsedRealtime();
             boolean changed = !nz(name).equals(t.title);
             t.title = nz(name);
             t.artist = nz(info);
             t.art = art;
+            t.index = index;
+            t.total = total;
             if (changed) {
                 t.newTrack(now);
                 // Jancar puede mandar el estado (duracion) antes que el titulo: se vuelve a pedir.
@@ -390,6 +447,10 @@ final class NowPlaying {
             Track t = jancarTrack(type);
             if (t == null) return;
             long now = SystemClock.elapsedRealtime();
+            if (t == local && internalOwnsLocal) {
+                if (state != JancarMedia.STATE_PLAYING) return;
+                internalOwnsLocal = false; // otra app local empezo a sonar
+            }
             // Algunas versiones envian segundos en lugar de milisegundos.
             long mult = duration > 0 && duration < 20000 ? 1000L : 1L;
             setPlayingReal(t, state == JancarMedia.STATE_PLAYING, now);
@@ -422,11 +483,11 @@ final class NowPlaying {
     }
 
     Track track(Source s) {
-        return s == Source.APP ? app : s == Source.LOCAL ? local : bt;
+        return s == Source.APP ? app : s == Source.LOCAL ? local : s == Source.BT ? bt : other;
     }
 
     private MediaController controllerFor(Source s) {
-        return s == Source.APP ? controller : s == Source.BT ? btController : localController;
+        return s == Source.APP ? controller : s == Source.BT ? btController : s == Source.LOCAL ? localController : null;
     }
 
     /** Estado play/pausa para el icono: refleja al instante lo que se acaba de pulsar, hasta que la fuente confirme. */
@@ -439,6 +500,7 @@ final class NowPlaying {
     String label(Source s) {
         if (s == Source.BT) return "Bluetooth";
         if (s == Source.LOCAL) return "USB";
+        if (s == Source.OTHER) return otherLabel();
         if (controller != null) {
             try {
                 PackageManager pm = ctx.getPackageManager();
@@ -470,6 +532,20 @@ final class NowPlaying {
     void playPause() {
         autoToken++;
         Source s = controlSource();
+        if (s == Source.OTHER && otherIsRadio()) {
+            RadioBridge r = RadioBridge.get(ctx);
+            boolean on = isPlaying(s);
+            r.connect(() -> r.mute(on));
+            uiSource = s;
+            uiPlaying = !on;
+            uiPlayingUntil = SystemClock.elapsedRealtime() + 1800;
+            notifyListeners();
+            return;
+        }
+        if (s == Source.LOCAL && usesInternal()) {
+            LocalPlayer.get(ctx).toggle();
+            return;
+        }
         boolean playingNow = isPlaying(s);
         uiSource = s;
         uiPlaying = !playingNow;
@@ -481,11 +557,22 @@ final class NowPlaying {
 
     void skip(boolean next) {
         autoToken++;
-        dispatch(controlSource(), next ? ACT_NEXT : ACT_PREV);
+        Source s = controlSource();
+        if (s == Source.OTHER && otherIsRadio()) {
+            RadioBridge r = RadioBridge.get(ctx);
+            r.connect(() -> r.nudge(next ? 1 : -1));
+            return;
+        }
+        if (s == Source.LOCAL && usesInternal()) {
+            if (next) LocalPlayer.get(ctx).next(); else LocalPlayer.get(ctx).previous();
+            return;
+        }
+        dispatch(s, next ? ACT_NEXT : ACT_PREV);
     }
 
     private List<Integer> stagesFor(Source s) {
         List<Integer> st = new ArrayList<>();
+        if (s == Source.BT && BtBridge.get(ctx).available()) st.add(ST_JANCAR_BT);
         st.add(ST_SESSION);
         st.add(ST_KEY_AUDIO);
         if (s != Source.APP) st.add(ST_KEY_BROADCAST);
@@ -540,6 +627,10 @@ final class NowPlaying {
 
     private boolean send(int stage, Source src, int action) {
         switch (stage) {
+            case ST_JANCAR_BT:
+                return BtBridge.get(ctx).command(action == ACT_NEXT ? BtBridge.NEXT
+                        : action == ACT_PREV ? BtBridge.PREV
+                        : action == ACT_PLAY ? BtBridge.PLAY : BtBridge.PLAY_PAUSE);
             case ST_SESSION:
                 return sendSession(src, action);
             case ST_KEY_AUDIO:
@@ -633,13 +724,17 @@ final class NowPlaying {
     }
 
     /**
-     * Autoplay en segundo plano al elegir conductor (sin abrir ninguna Activity): Gregory -> Bluetooth,
-     * Silvia -> reproductor local. Envia PLAY por la cadena de comandos y reintenta (a los 2.5, 6 y 10 s)
+     * Autoplay en segundo plano al elegir conductor (sin abrir ninguna Activity): conductor con fuente Bluetooth,
+     * conductor con fuente local -> Envia PLAY por la cadena de comandos y reintenta (a los 2.5, 6 y 10 s)
      * mientras la fuente no suene. Cualquier pulsacion manual de los botones cancela los reintentos.
      */
     void autoplay(final boolean bluetooth) {
         final int token = ++autoToken;
         final Source src = bluetooth ? Source.BT : Source.LOCAL;
+        if (src == Source.LOCAL && usesInternal()) {
+            LocalPlayer.get(ctx).resume();
+            return;
+        }
         final long[] delays = {0, 2500, 6000, 10000};
         for (final long d : delays) {
             main.postDelayed(() -> {
@@ -695,6 +790,14 @@ final class NowPlaying {
     }
 
     private static void launchTarget(Context c, String target, String fallbackPkg) {
+        if (LauncherPrefs.TARGET_BT.equals(target)) {
+            c.startActivity(new Intent(c, BtMusicActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
+        if (LauncherPrefs.TARGET_PLAYER.equals(target)) {
+            c.startActivity(new Intent(c, PlayerActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return;
+        }
         if (target != null && !target.isEmpty()) {
             if (target.contains("/")) {
                 ComponentName cn = ComponentName.unflattenFromString(target);
@@ -717,6 +820,46 @@ final class NowPlaying {
         }
         Intent fb = c.getPackageManager().getLaunchIntentForPackage(fallbackPkg);
         if (fb != null) c.startActivity(fb.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+    }
+
+    // ---------- Pantalla de Bluetooth: siempre sobre una fuente concreta ----------
+
+    /** Vuelve a pedir las caratulas (al activarlas) y avisa a las pantallas. */
+    void refreshArt() {
+        notifyListeners();
+    }
+
+    MediaController session(Source s) {
+        return controllerFor(s);
+    }
+
+    long position(Source s) {
+        return resolve(s)[0];
+    }
+
+    long duration(Source s) {
+        return resolve(s)[1];
+    }
+
+    void seek(Source s, long ms) {
+        MediaController c = controllerFor(s);
+        if (c != null) c.getTransportControls().seekTo(Math.max(0, ms));
+    }
+
+    void playPause(Source s) {
+        autoToken++;
+        boolean playingNow = isPlaying(s);
+        uiSource = s;
+        uiPlaying = !playingNow;
+        uiPlayingUntil = SystemClock.elapsedRealtime() + 1800;
+        main.postDelayed(this::notifyListeners, 1850);
+        notifyListeners();
+        dispatch(s, ACT_PLAYPAUSE);
+    }
+
+    void skip(Source s, boolean next) {
+        autoToken++;
+        dispatch(s, next ? ACT_NEXT : ACT_PREV);
     }
 
     // ---------- Posicion y duracion ----------
@@ -791,6 +934,7 @@ final class NowPlaying {
      */
     boolean canSeek() {
         Source s = current();
+        if (s == Source.LOCAL && internalOwnsLocal) return true;
         if (s == Source.APP) {
             if (controller == null) return false;
             PlaybackState st = controller.getPlaybackState();
@@ -803,7 +947,9 @@ final class NowPlaying {
     void seekTo(long ms) {
         if (!canSeek()) return;
         Source s = current();
-        if (s == Source.APP && controller != null) {
+        if (s == Source.LOCAL && internalOwnsLocal) {
+            LocalPlayer.get(ctx).seekTo((int) Math.max(0, ms));
+        } else if (s == Source.APP && controller != null) {
             controller.getTransportControls().seekTo(Math.max(0, ms));
         } else if (s == Source.LOCAL && jancar != null) {
             jancar.seekTo((int) Math.max(0, ms));
@@ -862,6 +1008,7 @@ final class NowPlaying {
     /** Si la pista no trae caratula pero tiene titulo y artista, la busca en iTunes sin bloquear la UI. */
     private void ensureArt(final Track t) {
         if (t.art != null || t.title.isEmpty() || t.artist.isEmpty()) return;
+        if (!new LauncherPrefs(ctx).coversOnline()) return;
         final String key = artKey(t);
         synchronized (artCache) {
             Bitmap cached = artCache.get(key);
@@ -913,6 +1060,7 @@ final class NowPlaying {
             if (results == null || results.length() == 0) return null;
             String url = results.getJSONObject(0).optString("artworkUrl100", "");
             if (url.isEmpty()) return null;
+            url = url.replace("100x100bb", "600x600bb"); // iTunes sirve el mismo arte mas grande
             image = (HttpURLConnection) new URL(url).openConnection();
             image.setConnectTimeout(6000);
             image.setReadTimeout(8000);
